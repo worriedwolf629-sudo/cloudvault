@@ -1,0 +1,92 @@
+package com.cloudvault.app.data.local.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.domain.model.FileStatus
+import com.cloudvault.app.domain.model.MediaCategory
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface FileRecordDao {
+    @Query("SELECT * FROM file_records ORDER BY dateAddedSeconds DESC, id DESC")
+    fun observeAll(): Flow<List<FileRecordEntity>>
+
+    @Query("SELECT * FROM file_records WHERE status IN (:statuses) ORDER BY createdAtMillis ASC, id ASC")
+    fun observeByStatuses(statuses: List<FileStatus>): Flow<List<FileRecordEntity>>
+
+    @Query("SELECT * FROM file_records WHERE status IN ('PENDING', 'FAILED') ORDER BY createdAtMillis ASC, id ASC")
+    suspend fun getPendingOrFailed(): List<FileRecordEntity>
+
+    @Query("SELECT * FROM file_records WHERE category IN (:categories) ORDER BY dateAddedSeconds DESC, id DESC")
+    fun observeByCategories(categories: List<MediaCategory>): Flow<List<FileRecordEntity>>
+
+    @Query("SELECT * FROM file_records WHERE id = :id")
+    suspend fun getById(id: Long): FileRecordEntity?
+
+    @Query("SELECT * FROM file_records WHERE sha256 = :sha256 LIMIT 1")
+    suspend fun findBySha256(sha256: String): FileRecordEntity?
+
+    @Query("SELECT * FROM file_records WHERE contentUri = :contentUri LIMIT 1")
+    suspend fun findByContentUri(contentUri: String): FileRecordEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(record: FileRecordEntity): Long
+
+    @Update
+    suspend fun update(record: FileRecordEntity)
+
+    @Query(
+        "UPDATE file_records SET status = :status, bytesUploaded = :bytesUploaded, updatedAtMillis = :updatedAt WHERE id = :id",
+    )
+    suspend fun updateProgress(
+        id: Long,
+        status: FileStatus,
+        bytesUploaded: Long,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
+
+    @Query("UPDATE file_records SET resumeStateJson = :resumeStateJson, updatedAtMillis = :updatedAt WHERE id = :id")
+    suspend fun updateResumeState(
+        id: Long,
+        resumeStateJson: String?,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
+
+    @Query(
+        "UPDATE file_records SET status = 'UPLOADED', targetAccountId = :accountId, remoteId = :remoteId, remoteMetadata = :remoteMetadata, remoteSizeBytes = :remoteSizeBytes, bytesUploaded = sizeBytes, resumeStateJson = NULL, lastError = NULL, updatedAtMillis = :updatedAt WHERE id = :id",
+    )
+    suspend fun markUploaded(
+        id: Long,
+        accountId: Long,
+        remoteId: String,
+        remoteMetadata: String?,
+        remoteSizeBytes: Long?,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
+
+    @Query(
+        "UPDATE file_records SET status = 'FAILED', retryCount = retryCount + 1, lastError = :error, updatedAtMillis = :updatedAt WHERE id = :id",
+    )
+    suspend fun markFailed(
+        id: Long,
+        error: String?,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
+
+    @Query("UPDATE file_records SET status = 'PENDING', lastError = NULL, updatedAtMillis = :updatedAt WHERE id = :id")
+    suspend fun resetToPending(id: Long, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE file_records SET localDeleted = 1, updatedAtMillis = :updatedAt WHERE id = :id")
+    suspend fun markLocalDeleted(id: Long, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("SELECT COALESCE(SUM(sizeBytes), 0) FROM file_records WHERE status = 'UPLOADED'")
+    fun observeTotalUploadedBytes(): Flow<Long>
+
+    @Query("SELECT COALESCE(SUM(sizeBytes), 0) FROM file_records WHERE status = 'UPLOADED' AND targetAccountId = :accountId")
+    suspend fun getUploadedBytesForAccount(accountId: Long): Long
+}
+
