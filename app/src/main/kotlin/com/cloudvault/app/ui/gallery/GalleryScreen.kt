@@ -18,29 +18,38 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,6 +76,7 @@ fun GalleryScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val viewerState by viewModel.viewerState.collectAsStateWithLifecycle()
+    val fileMessage by viewModel.fileActionMessage.collectAsStateWithLifecycle()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     MediaViewerDialog(
@@ -75,17 +85,70 @@ fun GalleryScreen(
     )
 
     Column(modifier = modifier.fillMaxSize()) {
-        PrimaryTabRow(selectedTabIndex = selectedTab) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Gallery",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            OutlinedButton(onClick = viewModel::scanNow) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text("  Scan")
+            }
+        }
+
+        PrimaryTabRow(
+            selectedTabIndex = selectedTab,
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Photos & Videos") },
+                text = { Text("Photos & Video") },
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Audio (${state.audioItems.size})") },
+                text = { Text("Music (${state.audioItems.size})") },
             )
+            Tab(
+                selected = selectedTab == 2,
+                onClick = { selectedTab = 2 },
+                text = { Text("Docs & Files (${state.allFiles.size})") },
+            )
+        }
+
+        fileMessage?.let { msg ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = viewModel::clearFileMessage) {
+                        Text("OK")
+                    }
+                }
+            }
         }
 
         when (selectedTab) {
@@ -104,6 +167,12 @@ fun GalleryScreen(
                 onSkipPrevious = viewModel::skipPreviousAudio,
                 modifier = Modifier.weight(1f),
             )
+            2 -> DocumentsAndFilesTab(
+                documents = state.documentItems,
+                allFiles = state.allFiles,
+                onOpenRecord = viewModel::openAnyRecord,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
@@ -116,10 +185,14 @@ private fun PhotoVideoGrid(
 ) {
     if (groups.isEmpty()) {
         Box(modifier = modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text(
-                text = "No photos or videos indexed yet. Grant media permission or tap Scan Media in Queue.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Text(
+                    text = "No photos or videos indexed yet. Grant media access or tap Scan above.",
+                    modifier = Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
         }
         return
     }
@@ -140,6 +213,7 @@ private fun PhotoVideoGrid(
                     text = group.dateLabel,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
                 )
             }
@@ -151,7 +225,7 @@ private fun PhotoVideoGrid(
                 Box(
                     modifier = Modifier
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable { viewModel.openMediaItem(item) },
                 ) {
@@ -189,6 +263,127 @@ private fun PhotoVideoGrid(
 }
 
 @Composable
+private fun DocumentsAndFilesTab(
+    documents: List<FileRecordEntity>,
+    allFiles: List<FileRecordEntity>,
+    onOpenRecord: (FileRecordEntity) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var showAllFiles by rememberSaveable { mutableStateOf(false) }
+    val displayed = if (showAllFiles) allFiles else documents
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = !showAllFiles,
+                onClick = { showAllFiles = false },
+                label = { Text("Documents (${documents.size})") },
+            )
+            FilterChip(
+                selected = showAllFiles,
+                onClick = { showAllFiles = true },
+                label = { Text("All Files (${allFiles.size})") },
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (displayed.isEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    ) {
+                        Text(
+                            text = if (showAllFiles) {
+                                "No files indexed yet. Tap Scan above after granting media access."
+                            } else {
+                                "No documents detected yet (PDFs, Word/Excel, ZIPs, WhatsApp Documents)."
+                            },
+                            modifier = Modifier.padding(16.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
+            } else {
+                items(displayed, key = { it.id }) { item ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenRecord(item) },
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        when (item.category) {
+                                            MediaCategory.DOCUMENT -> MaterialTheme.colorScheme.secondaryContainer
+                                            else -> MaterialTheme.colorScheme.primaryContainer
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = when (item.category) {
+                                        MediaCategory.IMAGE -> Icons.Rounded.Image
+                                        MediaCategory.VIDEO -> Icons.Rounded.VideoFile
+                                        MediaCategory.AUDIO -> Icons.Rounded.AudioFile
+                                        MediaCategory.DOCUMENT -> Icons.Rounded.Description
+                                    },
+                                    contentDescription = item.category.name,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.fileName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val folder = item.bucketName ?: item.relativePath ?: "Device"
+                                Text(
+                                    text = "${Formatter.formatFileSize(context, item.sizeBytes)} • ${item.category.name} • $folder",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (item.status == FileStatus.UPLOADED) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudDone,
+                                    contentDescription = "Backed up",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AudioLibraryTab(
     tracks: List<FileRecordEntity>,
     playback: AudioPlaybackState,
@@ -209,11 +404,15 @@ private fun AudioLibraryTab(
         ) {
             if (tracks.isEmpty()) {
                 item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    ) {
                         Text(
-                            text = "No audio files or voice notes detected yet.",
+                            text = "No music or voice notes detected yet.",
                             modifier = Modifier.padding(16.dp),
                             style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
                 }
@@ -227,7 +426,7 @@ private fun AudioLibraryTab(
                         colors = if (isCurrent) {
                             CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                         } else {
-                            CardDefaults.cardColors()
+                            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                         },
                     ) {
                         Row(
@@ -235,7 +434,7 @@ private fun AudioLibraryTab(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Icon(Icons.Rounded.AudioFile, contentDescription = null)
+                            Icon(Icons.Rounded.AudioFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = track.fileName,
@@ -244,7 +443,7 @@ private fun AudioLibraryTab(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "${Formatter.formatFileSize(context, track.sizeBytes)} • ${track.bucketName ?: "Audio"}",
+                                    text = "${Formatter.formatFileSize(context, track.sizeBytes)} • ${track.bucketName ?: "Music"}",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }

@@ -1,16 +1,22 @@
 package com.cloudvault.app.ui.gallery
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cloudvault.app.data.local.dao.FileRecordDao
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.data.media.MediaPlaybackResolver
+import com.cloudvault.app.data.media.MediaStoreObserverManager
 import com.cloudvault.app.data.media.ResolvedMediaSource
 import com.cloudvault.app.data.media.ThumbnailCacheManager
 import com.cloudvault.app.domain.model.MediaCategory
 import com.cloudvault.app.playback.AudioPlaybackState
 import com.cloudvault.app.playback.AudioPlayerController
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,31 +38,46 @@ data class GalleryDateGroup(
 data class GalleryUiState(
     val visualGroups: List<GalleryDateGroup> = emptyList(),
     val audioItems: List<FileRecordEntity> = emptyList(),
+    val documentItems: List<FileRecordEntity> = emptyList(),
+    val allFiles: List<FileRecordEntity> = emptyList(),
     val audioPlayback: AudioPlaybackState = AudioPlaybackState(),
 )
 
 @HiltViewModel
 class GalleryViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     fileRecordDao: FileRecordDao,
     private val thumbnailCacheManager: ThumbnailCacheManager,
     private val mediaPlaybackResolver: MediaPlaybackResolver,
     private val audioPlayerController: AudioPlayerController,
+    private val mediaStoreObserverManager: MediaStoreObserverManager,
 ) : ViewModel() {
 
     private val _viewerState = MutableStateFlow<ViewerState>(ViewerState.Closed)
     val viewerState: StateFlow<ViewerState> = _viewerState.asStateFlow()
 
+    private val _fileActionMessage = MutableStateFlow<String?>(null)
+    val fileActionMessage: StateFlow<String?> = _fileActionMessage.asStateFlow()
+
     val uiState: StateFlow<GalleryUiState> = combine(
         fileRecordDao.observeByCategories(
-            listOf(MediaCategory.IMAGE, MediaCategory.VIDEO, MediaCategory.AUDIO),
+            listOf(
+                MediaCategory.IMAGE,
+                MediaCategory.VIDEO,
+                MediaCategory.AUDIO,
+                MediaCategory.DOCUMENT,
+            ),
         ),
         audioPlayerController.state,
     ) { items, playback ->
         val visuals = items.filter { it.category == MediaCategory.IMAGE || it.category == MediaCategory.VIDEO }
         val audio = items.filter { it.category == MediaCategory.AUDIO }
+        val docs = items.filter { it.category == MediaCategory.DOCUMENT }
         GalleryUiState(
             visualGroups = groupByDate(visuals),
             audioItems = audio,
+            documentItems = docs,
+            allFiles = items,
             audioPlayback = playback,
         )
     }.stateIn(
@@ -76,6 +97,21 @@ class GalleryViewModel @Inject constructor(
         }
     }
 
+    fun openAnyRecord(record: FileRecordEntity) {
+        when (record.category) {
+            MediaCategory.IMAGE, MediaCategory.VIDEO -> openMediaItem(record)
+            MediaCategory.AUDIO -> {
+                val idx = uiState.value.audioItems.indexOfFirst { it.id == record.id }
+                if (idx >= 0) {
+                    playAudioTrack(idx)
+                } else {
+                    audioPlayerController.playQueue(listOf(record), 0)
+                }
+            }
+            MediaCategory.DOCUMENT -> openDocumentFile(record)
+        }
+    }
+
     fun openMediaItem(record: FileRecordEntity) {
         viewModelScope.launch {
             _viewerState.value = ViewerState.Downloading(record, 0f)
@@ -88,6 +124,46 @@ class GalleryViewModel @Inject constructor(
                 is ResolvedMediaSource.Error -> ViewerState.Error(record, resolved.message)
             }
         }
+    }
+
+    private fun openDocumentFile(record: FileRecordEntity) {
+        viewModelScope.launch {
+            _fileActionMessage.value = "Opening ${record.fileName}..."
+            when (val resolved = mediaPlaybackResolver.resolveForPlayback(record)) {
+                is ResolvedMediaSource.Error -> {
+                    _fileActionMessage.value = resolved.message
+                }
+                is ResolvedMediaSource.Ready -> {
+                    val shareableUri = toShareableUri(resolved.uri)
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(shareableUri, record.mimeType)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching {
+                        context.startActivity(intent)
+                        _fileActionMessage.value = null
+                    }.onFailure {
+                        _fileActionMessage.value = "No app installed on device to open ${record.fileName} (${record.mimeType})"
+                    }
+                }
+            }
+        }
+    }
+
+    private fun toShareableUri(uri: Uri): Uri {
+        if (uri.scheme != "file") return uri
+        val file = uri.path?.let(::File) ?: return uri
+        return runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }.getOrDefault(uri)
+    }
+
+    fun clearFileMessage() {
+        _fileActionMessage.value = null
+    }
+
+    fun scanNow() {
+        mediaStoreObserverManager.triggerImmediateScan()
     }
 
     fun closeViewer() {

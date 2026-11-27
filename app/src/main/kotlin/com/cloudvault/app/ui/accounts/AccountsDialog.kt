@@ -58,6 +58,7 @@ fun AccountsDialog(
     val context = LocalContext.current
     val activity = context as? Activity
     var editingCapAccount by remember { mutableStateOf<BackendAccountEntity?>(null) }
+    var showGuide by remember { mutableStateOf(false) }
 
     val consentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
@@ -77,6 +78,12 @@ fun AccountsDialog(
             consentLauncher.launch(
                 IntentSenderRequest.Builder(pending.pendingIntent.intentSender).build(),
             )
+        }
+    }
+
+    LaunchedEffect(state.statusMessage) {
+        if (state.statusMessage?.contains("GOOGLE_WEB_CLIENT_ID") == true) {
+            showGuide = true
         }
     }
 
@@ -119,6 +126,9 @@ fun AccountsDialog(
                     ) {
                         Text("Sync Quotas")
                     }
+                    TextButton(onClick = { showGuide = !showGuide }) {
+                        Text(if (showGuide) "Hide Steps" else "How to Connect?")
+                    }
                 }
 
                 state.statusMessage?.let { msg ->
@@ -135,10 +145,19 @@ fun AccountsDialog(
                         .heightIn(max = 360.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (state.accounts.isEmpty()) {
+                    if (showGuide) {
+                        item {
+                            GoogleDriveGuideCard()
+                        }
+                        item {
+                            TelegramGuideCard()
+                        }
+                    }
+
+                    if (state.accounts.isEmpty() && !showGuide) {
                         item {
                             Text(
-                                text = "No accounts added yet.",
+                                text = "No accounts added yet. Tap '+ Google Drive', '+ Telegram', or 'How to Connect?' for step-by-step help.",
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
@@ -254,4 +273,3 @@ private fun CapEditorDialog(
         },
     )
 }
-

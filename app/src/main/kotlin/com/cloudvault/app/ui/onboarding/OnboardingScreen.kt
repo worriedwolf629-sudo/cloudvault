@@ -14,14 +14,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -38,6 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -62,6 +64,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cloudvault.app.data.preferences.BackendPreferenceChoice
 import com.cloudvault.app.data.preferences.OnboardingAnswers
+import com.cloudvault.app.ui.accounts.BackendConnectionGuides
 import com.cloudvault.app.util.PermissionHelper
 import kotlinx.coroutines.launch
 
@@ -71,12 +74,13 @@ fun OnboardingScreen(
     viewModel: OnboardingViewModel = hiltViewModel(),
 ) {
     val answers by viewModel.answers.collectAsStateWithLifecycle()
-    val pagerState = rememberPagerState(pageCount = { 6 })
+    val pagerState = rememberPagerState(pageCount = { 7 })
     val scope = rememberCoroutineScope()
 
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -86,11 +90,19 @@ fun OnboardingScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "Step ${pagerState.currentPage + 1} of ${pagerState.pageCount}",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = "Step ${pagerState.currentPage + 1} of ${pagerState.pageCount}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
             TextButton(onClick = { viewModel.skipOnboarding() }) {
                 Text("Skip")
             }
@@ -110,15 +122,16 @@ fun OnboardingScreen(
                     onToggleSource = viewModel::toggleSource,
                     onSelectBackend = viewModel::selectBackendChoice,
                 )
-                2 -> HowItWorksStep()
-                3 -> PermissionsStep()
-                4 -> RulesAndPrivacyStep(
+                2 -> ConnectionStepsPage(choice = answers.backendChoice)
+                3 -> HowItWorksStep()
+                4 -> PermissionsStep()
+                5 -> RulesAndPrivacyStep(
                     answers = answers,
                     onWifiOnlyChanged = viewModel::setWifiOnly,
                     onChargingOnlyChanged = viewModel::setChargingOnly,
                     onEncryptionChanged = viewModel::setEncryptionPlaceholder,
                 )
-                5 -> AdvancedGoogleKeyStep(
+                6 -> AdvancedGoogleKeyStep(
                     customClientId = answers.customGoogleClientId,
                     onClientIdChanged = viewModel::setCustomGoogleClientId,
                 )
@@ -136,7 +149,7 @@ fun OnboardingScreen(
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
-                        .size(if (selected) 10.dp else 7.dp)
+                        .size(if (selected) 11.dp else 7.dp)
                         .clip(CircleShape)
                         .background(
                             if (selected) MaterialTheme.colorScheme.primary
@@ -188,19 +201,27 @@ private fun StorageHookStep() {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Spacer(Modifier.height(12.dp))
-        Icon(
-            imageVector = Icons.Rounded.PhoneAndroid,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(56.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PhoneAndroid,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(44.dp),
+            )
+        }
         Text(
             text = "Storage Full Again?",
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
         )
         Text(
-            text = "4K videos, WhatsApp downloads, voice notes, and documents quietly fill up your phone. CloudVault backs them up automatically to your own cloud channels and drives — then safely lets you reclaim space.",
+            text = "4K videos, WhatsApp downloads, music, and documents quietly fill up your phone. CloudVault backs them up automatically to your own cloud channels and drives — then safely lets you reclaim space.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -218,11 +239,25 @@ private fun StorageHookStep() {
                     text = "Why CloudVault?",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
-                Text("• Combine free Telegram private channels + multiple Google Drive accounts.")
+                Text("• Combine Telegram private channels + multiple Google Drive accounts.")
                 Text("• Route by priority or most free space, respecting per-account caps.")
-                Text("• Never delete a local file until remote upload is verified.")
+                Text("• Browse all your photos, videos, music, and documents in one Gallery.")
             }
+        }
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = "Tip: Swipe right to tailor your defaults and see exact setup steps for Telegram or Google Drive.",
+                modifier = Modifier.padding(14.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
         }
     }
 }
@@ -237,6 +272,10 @@ private fun QuickQuestionsStep(
 ) {
     val storageOptions = listOf("64 GB", "128 GB", "256 GB", "512 GB+")
     val sourceOptions = listOf("Camera", "WhatsApp", "Downloads", "Voice & Audio", "Documents")
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    )
 
     Column(
         modifier = Modifier
@@ -257,6 +296,7 @@ private fun QuickQuestionsStep(
                     selected = answers.phoneStorageTier == tier,
                     onClick = { onSelectStorageTier(tier) },
                     label = { Text(tier) },
+                    colors = chipColors,
                 )
             }
         }
@@ -268,30 +308,66 @@ private fun QuickQuestionsStep(
                     selected = src in answers.preferredSources,
                     onClick = { onToggleSource(src) },
                     label = { Text(src) },
+                    colors = chipColors,
                 )
             }
         }
 
-        Text("3. Preferred storage backend", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        BackendPreferenceChoice.entries.forEach { choice ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(
-                    selected = answers.backendChoice == choice,
-                    onClick = { onSelectBackend(choice) },
-                )
-                Text(choice.label, style = MaterialTheme.typography.bodyLarge)
+        Text("3. Choose your cloud storage", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(8.dp)) {
+                BackendPreferenceChoice.entries.forEach { choice ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = answers.backendChoice == choice,
+                            onClick = { onSelectBackend(choice) },
+                        )
+                        Text(choice.label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
             }
         }
+        Text(
+            text = "Next screen will show easy step-by-step instructions to connect ${answers.backendChoice.label}.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+private fun ConnectionStepsPage(choice: BackendPreferenceChoice) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "Easy Connection Steps",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = "Based on your choice (${choice.label}), here is how to connect after setup:",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        BackendConnectionGuides(choice = choice)
     }
 }
 
 @Composable
 private fun HowItWorksStep() {
     val steps = listOf(
-        Triple(Icons.Rounded.FolderCopy, "1. Watch Media & WhatsApp", "MediaStore observers and periodic scans catch new photos, videos, audio, and documents."),
+        Triple(Icons.Rounded.FolderCopy, "1. Watch Media & WhatsApp", "MediaStore observers and periodic scans catch new photos, videos, music, and documents."),
         Triple(Icons.Rounded.AutoAwesome, "2. Deduplicate with SHA-256", "Exact duplicates are skipped automatically so you never waste bandwidth or quota."),
         Triple(Icons.Rounded.CloudUpload, "3. Smart Routing & Split Uploads", "Files go to Telegram or Google Drive by priority or free space. Files over 2 GB split safely."),
         Triple(Icons.Rounded.Security, "4. Verify Before Deleting", "Free Up Space only deletes local copies after verifying remote size and record integrity."),
@@ -308,18 +384,31 @@ private fun HowItWorksStep() {
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
         )
-        steps.forEach { (icon, title, body) ->
-            Card(modifier = Modifier.fillMaxWidth()) {
+        steps.forEachIndexed { idx, (icon, title, body) ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (idx % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow,
+                ),
+            ) {
                 Row(
                     modifier = Modifier.padding(14.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -374,8 +463,8 @@ private fun PermissionsStep() {
 
         PermissionCard(
             icon = Icons.Rounded.FolderCopy,
-            title = "Photos, Videos & Audio",
-            description = "Needed to detect new media and WhatsApp downloads and display your Gallery & Audio library.",
+            title = "Photos, Videos, Music & Docs",
+            description = "Needed to detect new media and WhatsApp downloads and display your Gallery, Music, and Docs tabs.",
             granted = mediaGranted,
             actionLabel = "Grant Media Access",
             onClick = {
@@ -386,7 +475,7 @@ private fun PermissionsStep() {
         PermissionCard(
             icon = Icons.Rounded.Notifications,
             title = "Upload & Player Notifications",
-            description = "Shows progress for foreground uploads and media playback controls when audio plays in the background.",
+            description = "Shows progress for foreground uploads and media playback controls when music plays in the background.",
             granted = notificationsGranted,
             actionLabel = "Allow Notifications",
             onClick = {
@@ -424,7 +513,10 @@ private fun PermissionCard(
     actionLabel: String,
     onClick: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -478,7 +570,10 @@ private fun RulesAndPrivacyStep(
             fontWeight = FontWeight.Bold,
         )
 
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
             Column(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -587,4 +682,3 @@ private fun AdvancedGoogleKeyStep(
         )
     }
 }
-

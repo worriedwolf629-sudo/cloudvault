@@ -51,15 +51,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.ui.accounts.AccountsDialog
+import com.cloudvault.app.ui.accounts.GoogleDriveGuideCard
+import com.cloudvault.app.ui.accounts.TelegramGuideCard
 import com.cloudvault.app.ui.accounts.TelegramSetupDialog
 
 private val ChartPalette = listOf(
-    Color(0xFF4F46E5),
-    Color(0xFF0EA5E9),
-    Color(0xFF10B981),
+    Color(0xFF0097A7),
+    Color(0xFFE09F00),
+    Color(0xFF0284C7),
+    Color(0xFF00B8D4),
     Color(0xFFF59E0B),
-    Color(0xFFEC4899),
-    Color(0xFF8B5CF6),
+    Color(0xFF0D9488),
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -244,14 +246,19 @@ fun DashboardScreen(
         }
         if (state.accounts.isEmpty()) {
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
                     Text(
-                        text = "No storage backends connected yet. Tap Accounts above to add Google Drive accounts or connect Telegram.",
+                        text = "No storage backends connected yet. Tap Accounts above, or follow the quick steps below:",
                         modifier = Modifier.padding(16.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
             }
+            item { TelegramGuideCard() }
+            item { GoogleDriveGuideCard() }
         } else {
             items(state.accounts, key = { it.id }) { account ->
                 Card(modifier = Modifier.fillMaxWidth()) {

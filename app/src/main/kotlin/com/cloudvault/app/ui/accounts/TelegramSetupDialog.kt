@@ -3,13 +3,16 @@ package com.cloudvault.app.ui.accounts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +35,7 @@ fun TelegramSetupDialog(
     var phone by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var showGuide by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.startTdLib()
@@ -42,21 +46,26 @@ fun TelegramSetupDialog(
         title = { Text("Connect Telegram Channel") },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 when (val auth = state.authState) {
                     TelegramAuthState.NeedsApiKeys -> {
                         Text(
-                            text = "TELEGRAM_API_ID and TELEGRAM_API_HASH are not configured in local.properties. Add your keys from my.telegram.org and rebuild to enable live Telegram login.",
+                            text = "Telegram API keys are not set in this build yet. Follow these steps to connect:",
                             style = MaterialTheme.typography.bodyMedium,
                         )
+                        TelegramGuideCard()
                     }
                     TelegramAuthState.Uninitialized -> {
                         CircularProgressIndicator()
                         Text("Initializing TDLib...", style = MaterialTheme.typography.bodyMedium)
                     }
                     TelegramAuthState.WaitPhoneNumber -> {
+                        Text("Step 1: Enter your Telegram phone number with country code.", style = MaterialTheme.typography.bodySmall)
                         OutlinedTextField(
                             value = phone,
                             onValueChange = { phone = it },
@@ -72,6 +81,7 @@ fun TelegramSetupDialog(
                         }
                     }
                     is TelegramAuthState.WaitCode -> {
+                        Text("Step 2: Check your Telegram app or SMS for the ${auth.lengthHint}-digit code.", style = MaterialTheme.typography.bodySmall)
                         OutlinedTextField(
                             value = code,
                             onValueChange = { code = it },
@@ -87,6 +97,7 @@ fun TelegramSetupDialog(
                         }
                     }
                     is TelegramAuthState.WaitPassword -> {
+                        Text("Step 3: Enter your Telegram Two-Step Verification password.", style = MaterialTheme.typography.bodySmall)
                         if (auth.hint.isNotBlank()) {
                             Text("Hint: ${auth.hint}", style = MaterialTheme.typography.bodySmall)
                         }
@@ -118,6 +129,15 @@ fun TelegramSetupDialog(
                     }
                 }
 
+                if (state.authState !is TelegramAuthState.NeedsApiKeys) {
+                    TextButton(onClick = { showGuide = !showGuide }) {
+                        Text(if (showGuide) "Hide Setup Steps" else "Show Setup Steps")
+                    }
+                    if (showGuide) {
+                        TelegramGuideCard()
+                    }
+                }
+
                 state.statusMessage?.let { msg ->
                     Text(
                         text = msg,
@@ -134,4 +154,3 @@ fun TelegramSetupDialog(
         },
     )
 }
-

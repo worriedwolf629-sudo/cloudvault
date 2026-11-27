@@ -17,17 +17,17 @@ enum class AppDestination(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 ) {
-    DASHBOARD(
-        route = "dashboard",
-        label = "Dashboard",
-        selectedIcon = Icons.Rounded.Dashboard,
-        unselectedIcon = Icons.Outlined.Dashboard,
-    ),
     GALLERY(
         route = "gallery",
         label = "Gallery",
         selectedIcon = Icons.Rounded.PhotoLibrary,
         unselectedIcon = Icons.Outlined.PhotoLibrary,
+    ),
+    DASHBOARD(
+        route = "dashboard",
+        label = "Dashboard",
+        selectedIcon = Icons.Rounded.Dashboard,
+        unselectedIcon = Icons.Outlined.Dashboard,
     ),
     QUEUE(
         route = "queue",
@@ -42,4 +42,3 @@ enum class AppDestination(
         unselectedIcon = Icons.Outlined.Settings,
     ),
 }
-
