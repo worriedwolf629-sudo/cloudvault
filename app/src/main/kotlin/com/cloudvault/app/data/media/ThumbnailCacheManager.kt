@@ -1,0 +1,100 @@
+package com.cloudvault.app.data.media
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.util.Size
+import com.cloudvault.app.data.local.dao.FileRecordDao
+import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.domain.model.MediaCategory
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class ThumbnailCacheManager @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val fileRecordDao: FileRecordDao,
+) {
+    private val thumbDir: File by lazy {
+        File(context.cacheDir, "thumbnails").apply { mkdirs() }
+    }
+
+    fun getCachedThumbnailFile(record: FileRecordEntity): File? {
+        record.thumbnailPath?.let { path ->
+            val existing = File(path)
+            if (existing.exists() && existing.length() > 0L) return existing
+        }
+        val byHash = File(thumbDir, "${record.sha256}.jpg")
+        return if (byHash.exists() && byHash.length() > 0L) byHash else null
+    }
+
+    suspend fun ensureThumbnail(record: FileRecordEntity): File? = withContext(Dispatchers.IO) {
+        getCachedThumbnailFile(record)?.let { return@withContext it }
+        if (record.category != MediaCategory.IMAGE && record.category != MediaCategory.VIDEO) {
+            return@withContext null
+        }
+
+        val target = File(thumbDir, "${record.sha256}.jpg")
+        val uri = Uri.parse(record.contentUri)
+
+        val bitmap: Bitmap? = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uri.scheme == "content") {
+                context.contentResolver.loadThumbnail(uri, Size(360, 360), null)
+            } else if (record.category == MediaCategory.VIDEO) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    if (!record.localPath.isNullOrBlank() && File(record.localPath).exists()) {
+                        retriever.setDataSource(record.localPath)
+                    } else {
+                        retriever.setDataSource(context, uri)
+                    }
+                    retriever.getFrameAtTime(1_000_000L) ?: retriever.frameAtTime
+                } finally {
+                    retriever.release()
+                }
+            } else {
+                decodeSampledImage(uri, record.localPath)
+            }
+        }.getOrNull()
+
+        if (bitmap == null) return@withContext null
+
+        runCatching {
+            FileOutputStream(target).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            }
+            bitmap.recycle()
+            fileRecordDao.update(record.copy(thumbnailPath = target.absolutePath))
+            target
+        }.getOrNull()
+    }
+
+    private fun decodeSampledImage(uri: Uri, localPath: String?): Bitmap? {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        openStream(uri, localPath)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        val maxDim = maxOf(opts.outWidth, opts.outHeight)
+        var sample = 1
+        while (maxDim / sample > 512) {
+            sample *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return openStream(uri, localPath)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+    }
+
+    private fun openStream(uri: Uri, localPath: String?) = runCatching {
+        if (!localPath.isNullOrBlank() && File(localPath).exists()) {
+            File(localPath).inputStream()
+        } else {
+            context.contentResolver.openInputStream(uri)
+        }
+    }.getOrNull()
+}
+
