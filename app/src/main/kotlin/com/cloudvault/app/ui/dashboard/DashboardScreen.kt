@@ -10,18 +10,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cloudvault.app.ui.accounts.TelegramSetupDialog
 
 @Composable
 fun DashboardScreen(
@@ -30,6 +36,11 @@ fun DashboardScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var showTelegramDialog by remember { mutableStateOf(false) }
+
+    if (showTelegramDialog) {
+        TelegramSetupDialog(onDismiss = { showTelegramDialog = false })
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -37,11 +48,19 @@ fun DashboardScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text(
-                text = "Storage Dashboard",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Storage Dashboard",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Button(onClick = { showTelegramDialog = true }) {
+                    Text("Telegram")
+                }
+            }
         }
         item {
             Card(
@@ -71,12 +90,52 @@ fun DashboardScreen(
                         Text("Queued: ${state.pendingCount}", style = MaterialTheme.typography.bodyMedium)
                         Text("Failed: ${state.failedCount}", style = MaterialTheme.typography.bodyMedium)
                     }
+                    Text(
+                        text = "Reclaimable on phone: ${Formatter.formatFileSize(context, state.reclaimableBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
         }
         item {
             Text(
-                text = "Connected Backends",
+                text = "By Backend",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        items(state.backendSummaries, key = { it.backendType.name }) { summary ->
+            val ratio = if (state.totalUploadedBytes > 0L) {
+                (summary.appUploadedBytes.toFloat() / state.totalUploadedBytes.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(summary.backendType.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("${summary.accountCount} account(s) • ${summary.fileCount} files", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(
+                        text = Formatter.formatFileSize(context, summary.appUploadedBytes),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    LinearProgressIndicator(
+                        progress = { ratio },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+        item {
+            Text(
+                text = "Connected Accounts",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Medium,
             )
@@ -85,7 +144,7 @@ fun DashboardScreen(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "No storage backends configured yet. Add Telegram or Google Drive in Settings.",
+                        text = "No storage backends connected yet. Tap Telegram above or configure accounts in Settings.",
                         modifier = Modifier.padding(16.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -104,7 +163,7 @@ fun DashboardScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "${account.backendType.name} • Priority #${account.priority + 1}",
+                            text = "${account.backendType.name} • Priority #${account.priority + 1} • ${if (account.isAuthenticated) "Connected" else "Needs auth"}",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
@@ -117,4 +176,3 @@ fun DashboardScreen(
         }
     }
 }
-

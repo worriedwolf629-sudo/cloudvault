@@ -3,28 +3,12 @@
 ## Phase 0 - Foundation
 Status: Complete
 
-### Implemented
-- Package structure under `com.cloudvault.app` (`data`, `domain`, `di`, `ui`).
-- Stable `StorageBackend` interface (`upload`, `download`, `delete`, `getQuota`) and `BackendRegistry`.
-- `FakeStorageBackend` in-memory implementation for unit tests and offline verification.
-- Room database (`CloudVaultDatabase`) with `BackendAccountEntity` (`backend_accounts`) and `FileRecordEntity` (`file_records`, status `PENDING`/`UPLOADING`/`UPLOADED`/`FAILED`).
-- `StorageRouter` supporting `PRIORITY` and `MOST_FREE_SPACE`, skipping disabled, unauthenticated, full, or cap-exceeded accounts.
-- Android Keystore AES-256-GCM `CryptoManager` and `BuildConfig` fields wired from `local.properties`.
-- Material 3 bottom navigation (`Dashboard`, `Gallery`, `Queue`, `Settings`) with Hilt ViewModels.
-- Manifest permissions (`READ_MEDIA_IMAGES/VIDEO/AUDIO`, `READ_EXTERNAL_STORAGE` maxSdk 32, `POST_NOTIFICATIONS`, foreground service & battery optimization permissions).
-
 ### Verified
 - `./gradlew :app:checkDebugAarMetadata assembleDebug testDebugUnitTest lintDebug` passed (exit code 0).
 - `StorageRouterTest` (6 tests) and `FakeStorageBackendTest` (1 test) passed.
 
 ## Phase 1 - First-open walkthrough
 Status: Complete
-
-### Implemented
-- Swipeable 6-step `OnboardingScreen` (`HorizontalPager`) with hook, quick questions, explainer, permission explanations before prompts, rules & encryption placeholder, and optional custom Google key.
-- `OnboardingDefaultsCalculator` and `AppPreferences` persisting answers to DataStore and computing initial `UserSettings` defaults.
-- `MainViewModel` and `MainActivity` showing walkthrough only on first launch (`!onboardingCompleted`), skippable.
-- `PermissionHelper` handling API 33+ granular media/notification permissions, API 32- `READ_EXTERNAL_STORAGE`, and battery optimization exemption intent.
 
 ### Verified
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` passed (exit code 0).
@@ -33,18 +17,26 @@ Status: Complete
 ## Phase 2 - Media detection
 Status: Complete
 
+### Verified
+- `./gradlew assembleDebug testDebugUnitTest lintDebug` passed (exit code 0).
+- `MediaIndexerTest` and `FolderRouteResolverTest` passed.
+
+## Phase 3 - Telegram backend
+Status: Complete
+
 ### Implemented
-- `MediaStoreObserverManager` registering `ContentObserver` on `MediaStore` Images, Video, Audio, and Files URIs with 2s debounce plus periodic 15-minute `MediaScanWorker`.
-- `MediaStoreQuerySource` querying MediaStore collections and WhatsApp media paths (scoped `Android/media/com.whatsapp/WhatsApp/Media` and legacy `WhatsApp/Media`).
-- `Sha256Hasher` and `MediaIndexer` deduplicating by `contentUri` and SHA-256 before inserting `PENDING` `FileRecordEntity` rows.
-- `FolderRouteEntity` / `FolderRouteDao` (Room v2 migration) and `FolderRouteResolver` supporting per-folder destination routing (default `WhatsApp -> Telegram`) and enable/disable toggles in `SettingsScreen`.
+- Integrated TDLib (`com.github.tdlibx:td:1.8.56`) via `TdLibClientManager` (phone, OTP code, 2FA password, encrypted DB key via `CryptoManager`, private backup channel creation).
+- Implemented `TelegramStorageBackend : StorageBackend` with `FileChunker` (>1.9 GiB / ~2 GB splitting with `SplitManifest`), per-part resume checkpoints (`TelegramUploadResumeState`), `BackoffPolicy` (`FLOOD_WAIT` + exponential backoff), and throttling.
+- Implemented `UploadOrchestrator`, `UploadWorker` (WorkManager foreground service with `FOREGROUND_SERVICE_TYPE_DATA_SYNC`), and `UploadScheduler`.
+- Updated `QueueScreen` (status, live progress bar, retry, retry failed, scan/upload triggers) and `DashboardScreen` (total used + per-backend breakdown + Telegram connect dialog).
 
 ### Verified
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` passed (exit code 0).
-- `MediaIndexerTest` and `FolderRouteResolverTest` passed, proving new files appear in the queue once and exact SHA-256 duplicates are skipped.
+- `FileChunkerTest` (3 tests) and `UploadOrchestratorTest` (2 tests with `FakeStorageBackend`) passed.
 
 ### Unverified
-- End-to-end `MediaStore` ContentObserver firing on a physical Android device or emulator (no device attached).
+- Live Telegram login (phone/code/2FA), channel creation, and real file upload on a device (requires real phone number + Telegram API keys).
 
 ## Needs human
-- Configure `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, and `GOOGLE_WEB_CLIENT_ID` in `local.properties` when testing real Telegram/Drive logins in later phases.
+- Configure `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` in `local.properties` (from https://my.telegram.org) and complete real phone/OTP/2FA login on a device.
+- Configure `GOOGLE_WEB_CLIENT_ID` in `local.properties` for Google Drive auth (Phase 6).

@@ -16,6 +16,7 @@ class MediaScanWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val querySource: MediaStoreQuerySource,
     private val mediaIndexer: MediaIndexer,
+    private val uploadScheduler: UploadScheduler,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -24,8 +25,11 @@ class MediaScanWorker @AssistedInject constructor(
         }
 
         val discovered = querySource.queryAllMedia()
-        mediaIndexer.indexDiscoveredItems(discovered) { item ->
+        val summary = mediaIndexer.indexDiscoveredItems(discovered) { item ->
             querySource.openInputStream(item)
+        }
+        if (summary.insertedCount > 0) {
+            uploadScheduler.enqueueUploads()
         }
         return Result.success()
     }
@@ -35,4 +39,3 @@ class MediaScanWorker @AssistedInject constructor(
         const val IMMEDIATE_WORK_NAME = "cloudvault_immediate_media_scan"
     }
 }
-

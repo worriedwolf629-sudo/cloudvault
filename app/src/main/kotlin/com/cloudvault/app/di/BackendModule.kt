@@ -1,5 +1,6 @@
 package com.cloudvault.app.di
 
+import com.cloudvault.app.data.remote.telegram.TelegramStorageBackend
 import com.cloudvault.app.domain.backend.FakeStorageBackend
 import com.cloudvault.app.domain.backend.StorageBackend
 import com.cloudvault.app.domain.model.BackendType
@@ -21,5 +22,9 @@ abstract class BackendModule {
     @IntoMap
     @BackendTypeKey(BackendType.FAKE)
     abstract fun bindFakeStorageBackend(impl: FakeStorageBackend): StorageBackend
-}
 
+    @Binds
+    @IntoMap
+    @BackendTypeKey(BackendType.TELEGRAM)
+    abstract fun bindTelegramStorageBackend(impl: TelegramStorageBackend): StorageBackend
+}

@@ -119,9 +119,10 @@ dependencies {
   implementation(libs.coil.compose)
   implementation(libs.coil.video)
 
-  // Serialization & HTTP
+  // Serialization, HTTP & Storage Backends
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.okhttp)
+  implementation(libs.tdlib.android)
 
   // Unit Tests
   testImplementation(libs.junit)

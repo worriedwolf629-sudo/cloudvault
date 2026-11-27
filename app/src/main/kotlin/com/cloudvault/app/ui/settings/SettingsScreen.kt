@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cloudvault.app.data.local.entity.FolderRouteEntity
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.RoutingStrategy
+import com.cloudvault.app.ui.accounts.TelegramSetupDialog
 import com.cloudvault.app.util.PermissionHelper
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -49,6 +50,11 @@ fun SettingsScreen(
         mutableStateOf(settings.customGoogleClientId)
     }
     var newFolderInput by remember { mutableStateOf("") }
+    var showTelegramDialog by remember { mutableStateOf(false) }
+
+    if (showTelegramDialog) {
+        TelegramSetupDialog(onDismiss = { showTelegramDialog = false })
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -200,6 +206,9 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { showTelegramDialog = true }) {
+                            Text("Connect Telegram")
+                        }
                         OutlinedButton(onClick = { viewModel.setCustomGoogleClientId(clientIdInput) }) {
                             Text("Save Key")
                         }
