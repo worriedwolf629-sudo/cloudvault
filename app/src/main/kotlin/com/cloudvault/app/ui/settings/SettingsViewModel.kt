@@ -10,6 +10,7 @@ import com.cloudvault.app.data.preferences.UserSettings
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.RoutingStrategy
 import com.cloudvault.app.domain.router.FolderRouteResolver
+import com.cloudvault.app.worker.UploadScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +30,7 @@ class SettingsViewModel @Inject constructor(
     private val folderRouteDao: FolderRouteDao,
     private val folderRouteResolver: FolderRouteResolver,
     private val mediaStoreObserverManager: MediaStoreObserverManager,
+    private val uploadScheduler: UploadScheduler,
 ) : ViewModel() {
 
     init {
@@ -56,15 +58,32 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setWifiOnly(enabled: Boolean) {
-        viewModelScope.launch { appPreferences.setWifiOnly(enabled) }
+        viewModelScope.launch {
+            appPreferences.setWifiOnly(enabled)
+            uploadScheduler.enqueueUploads()
+        }
     }
 
     fun setChargingOnly(enabled: Boolean) {
-        viewModelScope.launch { appPreferences.setChargingOnly(enabled) }
+        viewModelScope.launch {
+            appPreferences.setChargingOnly(enabled)
+            uploadScheduler.enqueueUploads()
+        }
     }
 
     fun setPauseAllUploads(paused: Boolean) {
-        viewModelScope.launch { appPreferences.setPauseAllUploads(paused) }
+        viewModelScope.launch {
+            appPreferences.setPauseAllUploads(paused)
+            if (paused) {
+                uploadScheduler.cancelScheduledUploads()
+            } else {
+                uploadScheduler.enqueueUploads()
+            }
+        }
+    }
+
+    fun setStrictDeleteVerification(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setStrictDeleteVerification(enabled) }
     }
 
     fun setEncryptionPlaceholderEnabled(enabled: Boolean) {

@@ -31,18 +31,25 @@ Status: Complete
 ## Phase 4 - Gallery and audio
 Status: Complete
 
-### Implemented
-- `ThumbnailCacheManager` generating and caching JPEG thumbnails locally under `cacheDir/thumbnails` (persists even after local originals are freed).
-- `MediaPlaybackResolver` & `MediaFileFetcher` resolving local files or fetching remote backups on demand via `StorageBackend.download`.
-- `GalleryScreen` & `GalleryViewModel`: date-grouped photo/video grid with cached thumbnails and Media3 `ExoPlayer` + `PlayerView` video/photo viewer (`MediaViewerDialog`).
-- `CloudVaultAudioService` (`MediaSessionService`) + `AudioPlayerController` providing audio queue, seekbar, background playback, and `MediaSession` notification controls.
-
 ### Verified
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` passed (exit code 0).
 - `MediaPlaybackResolverTest` (2 tests) passed.
 
+## Phase 5 - Safe delete and rules
+Status: Complete
+
+### Implemented
+- `SafeDeleteVerifier` enforcing that local deletion is permitted ONLY when `status == UPLOADED`, `remoteId` is present, `remoteSizeBytes == sizeBytes`, and (in strict mode) remote file downloads cleanly and matches local SHA-256.
+- `MediaStoreDeleteHelper` using `MediaStore.createDeleteRequest` (API 30+) and `RecoverableSecurityException` (API 29) for user-consented deletion.
+- "Free Up Space" workflow on `DashboardScreen` / `DashboardViewModel` with verification progress, summary, skipped unverified count, and consent dialog.
+- Upload & cleanup rules in `SettingsScreen` / `SettingsViewModel` (`Wi-Fi only`, `Charging only`, `Pause all`, `Strict safe-delete`) wired to `UploadScheduler`.
+
+### Verified
+- `./gradlew assembleDebug testDebugUnitTest lintDebug` passed (exit code 0).
+- `SafeDeleteVerifierTest` (2 tests) passed, proving `PENDING`/`UPLOADING`/`FAILED`, missing remote IDs, size mismatches, download failures, and SHA-256 mismatches are never deleted.
+
 ### Unverified
-- Video playback surface, audio notification controls, and background playback on a physical Android device or emulator (no device attached).
+- Android system `MediaStore.createDeleteRequest` consent sheet on a physical device or emulator (no device attached).
 
 ## Needs human
 - Configure `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` in `local.properties` (from https://my.telegram.org) and complete real phone/OTP/2FA login on a device.

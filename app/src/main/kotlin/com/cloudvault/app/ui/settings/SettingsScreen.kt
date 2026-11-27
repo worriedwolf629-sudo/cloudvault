@@ -175,6 +175,11 @@ fun SettingsScreen(
                         onCheckedChange = viewModel::setPauseAllUploads,
                     )
                     RuleSwitchRow(
+                        label = "Strict safe-delete (download & re-hash)",
+                        checked = settings.strictDeleteVerification,
+                        onCheckedChange = viewModel::setStrictDeleteVerification,
+                    )
+                    RuleSwitchRow(
                         label = "Encryption preference (placeholder)",
                         checked = settings.encryptionPlaceholderEnabled,
                         onCheckedChange = viewModel::setEncryptionPlaceholderEnabled,

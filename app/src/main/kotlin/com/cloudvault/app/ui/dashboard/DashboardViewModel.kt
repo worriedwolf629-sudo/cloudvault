@@ -1,18 +1,31 @@
 package com.cloudvault.app.ui.dashboard
 
+import android.app.PendingIntent
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.dao.FileRecordDao
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.data.media.MediaStoreDeleteHelper
+import com.cloudvault.app.data.media.MediaStoreDeleteOutcome
+import com.cloudvault.app.data.preferences.AppPreferences
+import com.cloudvault.app.domain.cleanup.SafeDeletePlan
+import com.cloudvault.app.domain.cleanup.SafeDeleteVerifier
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.FileStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 
 data class BackendUsageSummary(
@@ -30,13 +43,29 @@ data class DashboardUiState(
     val pendingCount: Int = 0,
     val failedCount: Int = 0,
     val reclaimableBytes: Long = 0L,
+    val reclaimableFiles: List<FileRecordEntity> = emptyList(),
 )
+
+sealed interface FreeUpSpaceState {
+    data object Idle : FreeUpSpaceState
+    data object Verifying : FreeUpSpaceState
+    data class ConfirmPlan(val plan: SafeDeletePlan, val strictMode: Boolean) : FreeUpSpaceState
+    data class ConsentNeeded(val pendingIntent: PendingIntent, val pendingRecords: List<FileRecordEntity>) : FreeUpSpaceState
+    data class Finished(val deletedCount: Int, val rejectedCount: Int) : FreeUpSpaceState
+}
 
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     backendAccountDao: BackendAccountDao,
-    fileRecordDao: FileRecordDao,
+    private val fileRecordDao: FileRecordDao,
+    private val safeDeleteVerifier: SafeDeleteVerifier,
+    private val mediaStoreDeleteHelper: MediaStoreDeleteHelper,
+    private val appPreferences: AppPreferences,
 ) : ViewModel() {
+
+    private val _freeUpState = MutableStateFlow<FreeUpSpaceState>(FreeUpSpaceState.Idle)
+    val freeUpState: StateFlow<FreeUpSpaceState> = _freeUpState.asStateFlow()
 
     val uiState: StateFlow<DashboardUiState> = combine(
         backendAccountDao.observeAll(),
@@ -49,6 +78,54 @@ class DashboardViewModel @Inject constructor(
         initialValue = DashboardUiState(),
     )
 
+    fun startFreeUpSpaceVerification() {
+        val candidates = uiState.value.reclaimableFiles
+        viewModelScope.launch {
+            _freeUpState.value = FreeUpSpaceState.Verifying
+            val strictMode = appPreferences.settings.first().strictDeleteVerification
+            val plan = safeDeleteVerifier.buildSafeDeletePlan(
+                candidates = candidates,
+                strictMode = strictMode,
+                tempDir = File(context.cacheDir, "safe_delete_verify"),
+            )
+            _freeUpState.value = FreeUpSpaceState.ConfirmPlan(plan = plan, strictMode = strictMode)
+        }
+    }
+
+    fun confirmVerifiedDelete(plan: SafeDeletePlan) {
+        viewModelScope.launch {
+            when (val outcome = mediaStoreDeleteHelper.requestDelete(plan.verified)) {
+                is MediaStoreDeleteOutcome.NeedsUserConsent -> {
+                    _freeUpState.value = FreeUpSpaceState.ConsentNeeded(
+                        pendingIntent = outcome.pendingIntent,
+                        pendingRecords = outcome.recordsPendingDeletion,
+                    )
+                }
+                is MediaStoreDeleteOutcome.Completed -> {
+                    _freeUpState.value = FreeUpSpaceState.Finished(
+                        deletedCount = outcome.deletedCount,
+                        rejectedCount = plan.rejected.size,
+                    )
+                }
+            }
+        }
+    }
+
+    fun onUserConsentResult(records: List<FileRecordEntity>, approved: Boolean) {
+        viewModelScope.launch {
+            val deleted = if (approved) {
+                mediaStoreDeleteHelper.confirmUserConsentedDeletion(records)
+            } else {
+                0
+            }
+            _freeUpState.value = FreeUpSpaceState.Finished(deletedCount = deleted, rejectedCount = 0)
+        }
+    }
+
+    fun dismissFreeUpSpace() {
+        _freeUpState.value = FreeUpSpaceState.Idle
+    }
+
     private fun buildState(
         accounts: List<BackendAccountEntity>,
         files: List<FileRecordEntity>,
@@ -56,7 +133,8 @@ class DashboardViewModel @Inject constructor(
         val uploaded = files.filter { it.status == FileStatus.UPLOADED }
         val pending = files.count { it.status == FileStatus.PENDING || it.status == FileStatus.UPLOADING }
         val failed = files.count { it.status == FileStatus.FAILED }
-        val reclaimable = uploaded.filter { !it.localDeleted }.sumOf { it.sizeBytes }
+        val reclaimableFiles = uploaded.filter { !it.localDeleted }
+        val reclaimable = reclaimableFiles.sumOf { it.sizeBytes }
         val accountsById = accounts.associateBy { it.id }
 
         val backendSummaries = BackendType.entries
@@ -84,6 +162,7 @@ class DashboardViewModel @Inject constructor(
             pendingCount = pending,
             failedCount = failed,
             reclaimableBytes = reclaimable,
+            reclaimableFiles = reclaimableFiles,
         )
     }
 }
