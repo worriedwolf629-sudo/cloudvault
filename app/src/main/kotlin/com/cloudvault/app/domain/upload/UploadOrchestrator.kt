@@ -30,6 +30,27 @@ class UploadOrchestrator @Inject constructor(
     private val folderRouteResolver: FolderRouteResolver,
     private val appPreferences: AppPreferences,
 ) {
+    suspend fun syncAccountQuotas(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val accounts = backendAccountDao.getAll()
+        for (account in accounts) {
+            if (!account.isEnabled || !account.isAuthenticated) continue
+            val lastSync = account.lastQuotaSyncAt ?: 0L
+            if (!force && now - lastSync < QUOTA_REFRESH_INTERVAL_MS) continue
+
+            val backend = backendRegistry.getOrNull(account.backendType) ?: continue
+            backend.getQuota(account).onSuccess { quota ->
+                backendAccountDao.updateQuota(
+                    id = account.id,
+                    usedBytes = quota.usedBytes,
+                    totalBytes = quota.totalBytes,
+                    appUsedBytes = account.appUsedBytes,
+                    syncedAt = now,
+                )
+            }
+        }
+    }
+
     suspend fun processPendingUploads(
         onItemProgress: suspend (fileName: String, index: Int, total: Int, bytesDone: Long, totalBytes: Long) -> Unit = { _, _, _, _, _ -> },
     ): UploadRunSummary {
@@ -42,6 +63,8 @@ class UploadOrchestrator @Inject constructor(
         if (queue.isEmpty()) {
             return UploadRunSummary(attempted = 0, succeeded = 0, failed = 0)
         }
+
+        syncAccountQuotas(force = false)
 
         val routes = folderRouteDao.getAll()
         var succeeded = 0
@@ -66,7 +89,7 @@ class UploadOrchestrator @Inject constructor(
             )
 
             if (destination == null) {
-                fileRecordDao.markFailed(record.id, "No eligible storage backend with enough capacity")
+                fileRecordDao.markFailed(record.id, "No eligible storage backend with enough capacity under cap")
                 failed++
                 return@forEachIndexed
             }
@@ -123,5 +146,8 @@ class UploadOrchestrator @Inject constructor(
             failed = failed,
         )
     }
-}
 
+    private companion object {
+        const val QUOTA_REFRESH_INTERVAL_MS = 60_000L
+    }
+}

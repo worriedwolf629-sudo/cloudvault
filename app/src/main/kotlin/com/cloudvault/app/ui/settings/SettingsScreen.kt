@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cloudvault.app.data.local.entity.FolderRouteEntity
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.RoutingStrategy
+import com.cloudvault.app.ui.accounts.AccountsDialog
 import com.cloudvault.app.ui.accounts.TelegramSetupDialog
 import com.cloudvault.app.util.PermissionHelper
 
@@ -51,6 +52,17 @@ fun SettingsScreen(
     }
     var newFolderInput by remember { mutableStateOf("") }
     var showTelegramDialog by remember { mutableStateOf(false) }
+    var showAccountsDialog by remember { mutableStateOf(false) }
+
+    if (showAccountsDialog) {
+        AccountsDialog(
+            onDismiss = { showAccountsDialog = false },
+            onOpenTelegramSetup = {
+                showAccountsDialog = false
+                showTelegramDialog = true
+            },
+        )
+    }
 
     if (showTelegramDialog) {
         TelegramSetupDialog(onDismiss = { showTelegramDialog = false })
@@ -211,6 +223,9 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { showAccountsDialog = true }) {
+                            Text("Manage Accounts")
+                        }
                         OutlinedButton(onClick = { showTelegramDialog = true }) {
                             Text("Connect Telegram")
                         }

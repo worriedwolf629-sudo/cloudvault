@@ -15,6 +15,7 @@ import com.cloudvault.app.domain.cleanup.SafeDeletePlan
 import com.cloudvault.app.domain.cleanup.SafeDeleteVerifier
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.FileStatus
+import com.cloudvault.app.domain.upload.UploadOrchestrator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,11 +33,19 @@ data class BackendUsageSummary(
     val backendType: BackendType,
     val accountCount: Int,
     val appUploadedBytes: Long,
+    val realUsedBytes: Long,
     val fileCount: Int,
+)
+
+data class AccountBreakdownItem(
+    val account: BackendAccountEntity,
+    val appStoredBytes: Long,
+    val shareFraction: Float,
 )
 
 data class DashboardUiState(
     val accounts: List<BackendAccountEntity> = emptyList(),
+    val accountBreakdowns: List<AccountBreakdownItem> = emptyList(),
     val backendSummaries: List<BackendUsageSummary> = emptyList(),
     val totalUploadedBytes: Long = 0L,
     val uploadedCount: Int = 0,
@@ -58,10 +67,11 @@ sealed interface FreeUpSpaceState {
 class DashboardViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     backendAccountDao: BackendAccountDao,
-    private val fileRecordDao: FileRecordDao,
+    fileRecordDao: FileRecordDao,
     private val safeDeleteVerifier: SafeDeleteVerifier,
     private val mediaStoreDeleteHelper: MediaStoreDeleteHelper,
     private val appPreferences: AppPreferences,
+    private val uploadOrchestrator: UploadOrchestrator,
 ) : ViewModel() {
 
     private val _freeUpState = MutableStateFlow<FreeUpSpaceState>(FreeUpSpaceState.Idle)
@@ -77,6 +87,12 @@ class DashboardViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = DashboardUiState(),
     )
+
+    fun refreshQuotas() {
+        viewModelScope.launch {
+            uploadOrchestrator.syncAccountQuotas(force = true)
+        }
+    }
 
     fun startFreeUpSpaceVerification() {
         val candidates = uiState.value.reclaimableFiles
@@ -137,6 +153,25 @@ class DashboardViewModel @Inject constructor(
         val reclaimable = reclaimableFiles.sumOf { it.sizeBytes }
         val accountsById = accounts.associateBy { it.id }
 
+        val perAccountAppBytes = accounts.associate { account ->
+            val filesSum = uploaded.filter { it.targetAccountId == account.id }.sumOf { it.sizeBytes }
+            account.id to maxOf(account.appUsedBytes, filesSum)
+        }
+        val totalAppStored = maxOf(
+            uploaded.sumOf { it.sizeBytes },
+            perAccountAppBytes.values.sum(),
+        )
+
+        val accountBreakdowns = accounts.map { account ->
+            val appBytes = perAccountAppBytes[account.id] ?: 0L
+            val fraction = if (totalAppStored > 0L) (appBytes.toFloat() / totalAppStored.toFloat()).coerceIn(0f, 1f) else 0f
+            AccountBreakdownItem(
+                account = account,
+                appStoredBytes = appBytes,
+                shareFraction = fraction,
+            )
+        }
+
         val backendSummaries = BackendType.entries
             .filter { it != BackendType.FAKE || accounts.any { acc -> acc.backendType == BackendType.FAKE } }
             .map { type ->
@@ -150,14 +185,16 @@ class DashboardViewModel @Inject constructor(
                     backendType = type,
                     accountCount = matchingAccounts.size,
                     appUploadedBytes = trackedBytes,
+                    realUsedBytes = matchingAccounts.sumOf { it.usedBytes },
                     fileCount = matchingFiles.size,
                 )
             }
 
         return DashboardUiState(
             accounts = accounts,
+            accountBreakdowns = accountBreakdowns,
             backendSummaries = backendSummaries,
-            totalUploadedBytes = uploaded.sumOf { it.sizeBytes },
+            totalUploadedBytes = totalAppStored,
             uploadedCount = uploaded.size,
             pendingCount = pending,
             failedCount = failed,

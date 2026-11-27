@@ -5,15 +5,24 @@ import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -30,15 +39,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.domain.model.BackendType
+import com.cloudvault.app.ui.accounts.AccountsDialog
 import com.cloudvault.app.ui.accounts.TelegramSetupDialog
 
+private val ChartPalette = listOf(
+    Color(0xFF4F46E5),
+    Color(0xFF0EA5E9),
+    Color(0xFF10B981),
+    Color(0xFFF59E0B),
+    Color(0xFFEC4899),
+    Color(0xFF8B5CF6),
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
     modifier: Modifier = Modifier,
@@ -48,6 +72,7 @@ fun DashboardScreen(
     val freeUpState by viewModel.freeUpState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var showTelegramDialog by remember { mutableStateOf(false) }
+    var showAccountsDialog by remember { mutableStateOf(false) }
     var consentRecords by remember { mutableStateOf<List<FileRecordEntity>>(emptyList()) }
 
     val deleteConsentLauncher = rememberLauncherForActivityResult(
@@ -69,6 +94,16 @@ fun DashboardScreen(
         }
     }
 
+    if (showAccountsDialog) {
+        AccountsDialog(
+            onDismiss = { showAccountsDialog = false },
+            onOpenTelegramSetup = {
+                showAccountsDialog = false
+                showTelegramDialog = true
+            },
+        )
+    }
+
     if (showTelegramDialog) {
         TelegramSetupDialog(onDismiss = { showTelegramDialog = false })
     }
@@ -88,14 +123,15 @@ fun DashboardScreen(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "Storage Dashboard",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Button(onClick = { showTelegramDialog = true }) {
-                    Text("Telegram")
+                Button(onClick = { showAccountsDialog = true }) {
+                    Text("Accounts")
                 }
             }
         }
@@ -131,15 +167,30 @@ fun DashboardScreen(
                         text = "Reclaimable on phone: ${Formatter.formatFileSize(context, state.reclaimableBytes)} (${state.reclaimableFiles.size} files)",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    OutlinedButton(
-                        onClick = { viewModel.startFreeUpSpaceVerification() },
-                        enabled = state.reclaimableFiles.isNotEmpty(),
-                    ) {
-                        Text("Free Up Space")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { viewModel.startFreeUpSpaceVerification() },
+                            enabled = state.reclaimableFiles.isNotEmpty(),
+                        ) {
+                            Text("Free Up Space")
+                        }
+                        OutlinedButton(onClick = { viewModel.refreshQuotas() }) {
+                            Text("Sync Quotas")
+                        }
                     }
                 }
             }
         }
+
+        if (state.accountBreakdowns.isNotEmpty()) {
+            item {
+                AccountBreakdownChartCard(
+                    breakdowns = state.accountBreakdowns,
+                    totalBytes = state.totalUploadedBytes,
+                )
+            }
+        }
+
         item {
             Text(
                 text = "By Backend",
@@ -166,9 +217,16 @@ fun DashboardScreen(
                         Text("${summary.accountCount} account(s) • ${summary.fileCount} files", style = MaterialTheme.typography.bodySmall)
                     }
                     Text(
-                        text = Formatter.formatFileSize(context, summary.appUploadedBytes),
+                        text = "Uploaded by app: ${Formatter.formatFileSize(context, summary.appUploadedBytes)}",
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    if (summary.backendType == BackendType.GOOGLE_DRIVE && summary.accountCount > 0) {
+                        Text(
+                            text = "Real Drive account usage: ${Formatter.formatFileSize(context, summary.realUsedBytes)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     LinearProgressIndicator(
                         progress = { ratio },
                         modifier = Modifier.fillMaxWidth(),
@@ -176,9 +234,10 @@ fun DashboardScreen(
                 }
             }
         }
+
         item {
             Text(
-                text = "Connected Accounts",
+                text = "Account Capacity & Usage",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Medium,
             )
@@ -187,7 +246,7 @@ fun DashboardScreen(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "No storage backends connected yet. Tap Telegram above or configure accounts in Settings.",
+                        text = "No storage backends connected yet. Tap Accounts above to add Google Drive accounts or connect Telegram.",
                         modifier = Modifier.padding(16.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -198,20 +257,115 @@ fun DashboardScreen(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = account.displayName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "Priority #${account.priority + 1}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         Text(
-                            text = account.displayName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = "${account.backendType.name} • Priority #${account.priority + 1} • ${if (account.isAuthenticated) "Connected" else "Needs auth"}",
+                            text = "${account.backendType.name} • ${account.accountIdentifier}",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
-                            text = "App used: ${Formatter.formatFileSize(context, account.appUsedBytes)}",
+                            text = "Uploaded by CloudVault: ${Formatter.formatFileSize(context, account.appUsedBytes)}",
                             style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (account.backendType == BackendType.GOOGLE_DRIVE) {
+                            val limitStr = if (account.totalBytes == Long.MAX_VALUE) {
+                                "Unlimited"
+                            } else {
+                                Formatter.formatFileSize(context, account.totalBytes)
+                            }
+                            val capStr = account.capBytes?.let {
+                                Formatter.formatFileSize(context, it)
+                            } ?: "Unlimited"
+                            Text(
+                                text = "Real Drive usage: ${Formatter.formatFileSize(context, account.usedBytes)} / $limitStr (App cap: $capStr)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            val capDenominator = (account.capBytes ?: account.totalBytes).coerceAtLeast(1L)
+                            val fillRatio = (account.usedBytes.toFloat() / capDenominator.toFloat()).coerceIn(0f, 1f)
+                            LinearProgressIndicator(
+                                progress = { fillRatio },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AccountBreakdownChartCard(
+    breakdowns: List<AccountBreakdownItem>,
+    totalBytes: Long,
+) {
+    val context = LocalContext.current
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Per-Account Breakdown",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                if (totalBytes > 0L) {
+                    breakdowns.forEachIndexed { index, item ->
+                        if (item.shareFraction > 0.005f) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(item.shareFraction)
+                                    .fillMaxHeight()
+                                    .background(ChartPalette[index % ChartPalette.size]),
+                            )
+                        }
+                    }
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                breakdowns.forEachIndexed { index, item ->
+                    val pct = (item.shareFraction * 100f).toInt()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(ChartPalette[index % ChartPalette.size]),
+                        )
+                        Text(
+                            text = "${item.account.displayName}: ${Formatter.formatFileSize(context, item.appStoredBytes)} ($pct%)",
+                            style = MaterialTheme.typography.labelSmall,
                         )
                     }
                 }
