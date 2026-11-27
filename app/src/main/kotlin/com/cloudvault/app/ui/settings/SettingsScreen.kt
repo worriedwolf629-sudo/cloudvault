@@ -2,13 +2,17 @@ package com.cloudvault.app.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -27,19 +31,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cloudvault.app.data.local.entity.FolderRouteEntity
+import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.RoutingStrategy
 import com.cloudvault.app.util.PermissionHelper
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val settings = state.userSettings
     val context = LocalContext.current
     var clientIdInput by remember(settings.customGoogleClientId) {
         mutableStateOf(settings.customGoogleClientId)
     }
+    var newFolderInput by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -89,6 +98,54 @@ fun SettingsScreen(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Per-Folder Destinations",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "Route specific folders (e.g. WhatsApp -> Telegram) or disable backup for a folder.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = newFolderInput,
+                            onValueChange = { newFolderInput = it },
+                            label = { Text("Add folder keyword") },
+                            placeholder = { Text("Screenshots") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.addFolderRoute(newFolderInput, BackendType.TELEGRAM)
+                                newFolderInput = ""
+                            },
+                        ) {
+                            Text("Add")
+                        }
+                    }
+                }
+            }
+        }
+        items(state.folderRoutes, key = { it.folderKey }) { route ->
+            FolderRouteCard(
+                route = route,
+                onToggleEnabled = { viewModel.setFolderRouteEnabled(route, it) },
+                onSelectBackend = { viewModel.setFolderRouteBackend(route, it) },
+            )
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
@@ -126,7 +183,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "Profile & Advanced",
+                        text = "Profile, Scanner & Advanced",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Medium,
                     )
@@ -142,9 +199,12 @@ fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { viewModel.setCustomGoogleClientId(clientIdInput) }) {
                             Text("Save Key")
+                        }
+                        OutlinedButton(onClick = { viewModel.triggerMediaScan() }) {
+                            Text("Scan Media Now")
                         }
                         if (!PermissionHelper.isIgnoringBatteryOptimizations(context)) {
                             OutlinedButton(
@@ -157,11 +217,55 @@ fun SettingsScreen(
                                 Text("Battery Exemption")
                             }
                         }
-                    }
-                    OutlinedButton(onClick = { viewModel.reopenWalkthrough() }) {
-                        Text("Replay Setup Walkthrough")
+                        OutlinedButton(onClick = { viewModel.reopenWalkthrough() }) {
+                            Text("Replay Setup Walkthrough")
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FolderRouteCard(
+    route: FolderRouteEntity,
+    onToggleEnabled: (Boolean) -> Unit,
+    onSelectBackend: (BackendType?) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(route.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Match key: \"${route.folderKey}\"", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = route.isEnabled, onCheckedChange = onToggleEnabled)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = route.preferredBackendType == null,
+                    onClick = { onSelectBackend(null) },
+                    label = { Text("Auto Router") },
+                )
+                FilterChip(
+                    selected = route.preferredBackendType == BackendType.TELEGRAM,
+                    onClick = { onSelectBackend(BackendType.TELEGRAM) },
+                    label = { Text("Telegram") },
+                )
+                FilterChip(
+                    selected = route.preferredBackendType == BackendType.GOOGLE_DRIVE,
+                    onClick = { onSelectBackend(BackendType.GOOGLE_DRIVE) },
+                    label = { Text("Google Drive") },
+                )
             }
         }
     }

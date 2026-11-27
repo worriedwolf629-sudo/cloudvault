@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cloudvault.app.data.local.dao.FileRecordDao
 import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.data.media.MediaStoreObserverManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +20,7 @@ data class QueueUiState(
 @HiltViewModel
 class QueueViewModel @Inject constructor(
     private val fileRecordDao: FileRecordDao,
+    private val mediaStoreObserverManager: MediaStoreObserverManager,
 ) : ViewModel() {
 
     val uiState: StateFlow<QueueUiState> = fileRecordDao.observeAll()
@@ -34,5 +36,8 @@ class QueueViewModel @Inject constructor(
             fileRecordDao.resetToPending(id)
         }
     }
-}
 
+    fun scanNow() {
+        mediaStoreObserverManager.triggerImmediateScan()
+    }
+}

@@ -2,6 +2,7 @@ package com.cloudvault.app.data.preferences
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.cloudvault.app.domain.model.RoutingStrategy
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -13,6 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AppPreferencesTest {
 
     @get:Rule

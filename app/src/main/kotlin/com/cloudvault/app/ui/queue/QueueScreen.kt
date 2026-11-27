@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,17 +41,26 @@ fun QueueScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text(
-                text = "Upload Queue",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Upload Queue (${state.records.size})",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                OutlinedButton(onClick = { viewModel.scanNow() }) {
+                    Text("Scan Now")
+                }
+            }
         }
         if (state.records.isEmpty()) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Queue is empty. New photos, videos, audio and documents will appear here.",
+                        text = "Queue is empty. New photos, videos, audio, documents and WhatsApp media will appear here.",
                         modifier = Modifier.padding(16.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -79,8 +89,9 @@ fun QueueScreen(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
+                        val folderLabel = item.bucketName ?: item.relativePath ?: "Device"
                         Text(
-                            text = "${Formatter.formatFileSize(context, item.sizeBytes)} • ${item.category.name}",
+                            text = "${Formatter.formatFileSize(context, item.sizeBytes)} • ${item.category.name} • $folderLabel",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         if (item.status == FileStatus.UPLOADING && item.sizeBytes > 0L) {
@@ -109,4 +120,3 @@ fun QueueScreen(
         }
     }
 }
-
