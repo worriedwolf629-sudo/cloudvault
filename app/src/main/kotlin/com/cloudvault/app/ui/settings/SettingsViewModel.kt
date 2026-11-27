@@ -38,5 +38,16 @@ class SettingsViewModel @Inject constructor(
     fun setPauseAllUploads(paused: Boolean) {
         viewModelScope.launch { appPreferences.setPauseAllUploads(paused) }
     }
-}
 
+    fun setEncryptionPlaceholderEnabled(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setEncryptionPlaceholderEnabled(enabled) }
+    }
+
+    fun setCustomGoogleClientId(clientId: String) {
+        viewModelScope.launch { appPreferences.setCustomGoogleClientId(clientId) }
+    }
+
+    fun reopenWalkthrough() {
+        viewModelScope.launch { appPreferences.setOnboardingCompleted(false) }
+    }
+}

@@ -1,20 +1,15 @@
 package com.cloudvault.app.data.preferences
 
-import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import com.cloudvault.app.domain.model.RoutingStrategy
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
-
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "cloudvault_prefs")
 
 data class UserSettings(
     val onboardingCompleted: Boolean = false,
@@ -26,13 +21,13 @@ data class UserSettings(
     val encryptionPlaceholderEnabled: Boolean = false,
     val phoneStorageTier: String = "128 GB",
     val preferredSources: Set<String> = setOf("Camera", "WhatsApp"),
-    val preferredBackendChoice: String = "BOTH",
+    val preferredBackendChoice: String = BackendPreferenceChoice.BOTH.name,
     val customGoogleClientId: String = "",
 )
 
 @Singleton
 class AppPreferences @Inject constructor(
-    @ApplicationContext private val context: Context,
+    private val dataStore: DataStore<Preferences>,
 ) {
     private object Keys {
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
@@ -48,7 +43,7 @@ class AppPreferences @Inject constructor(
         val CUSTOM_GOOGLE_CLIENT_ID = stringPreferencesKey("custom_google_client_id")
     }
 
-    val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
+    val settings: Flow<UserSettings> = dataStore.data.map { prefs ->
         val strategyName = prefs[Keys.ROUTING_STRATEGY] ?: RoutingStrategy.PRIORITY.name
         val strategy = runCatching { RoutingStrategy.valueOf(strategyName) }
             .getOrDefault(RoutingStrategy.PRIORITY)
@@ -65,59 +60,62 @@ class AppPreferences @Inject constructor(
             encryptionPlaceholderEnabled = prefs[Keys.ENCRYPTION_PLACEHOLDER] ?: false,
             phoneStorageTier = prefs[Keys.PHONE_STORAGE_TIER] ?: "128 GB",
             preferredSources = sources,
-            preferredBackendChoice = prefs[Keys.PREFERRED_BACKEND_CHOICE] ?: "BOTH",
+            preferredBackendChoice = prefs[Keys.PREFERRED_BACKEND_CHOICE]
+                ?: BackendPreferenceChoice.BOTH.name,
             customGoogleClientId = prefs[Keys.CUSTOM_GOOGLE_CLIENT_ID] ?: "",
         )
     }
 
     suspend fun setRoutingStrategy(strategy: RoutingStrategy) {
-        context.dataStore.edit { it[Keys.ROUTING_STRATEGY] = strategy.name }
+        dataStore.edit { it[Keys.ROUTING_STRATEGY] = strategy.name }
     }
 
     suspend fun setWifiOnly(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.WIFI_ONLY] = enabled }
+        dataStore.edit { it[Keys.WIFI_ONLY] = enabled }
     }
 
     suspend fun setChargingOnly(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.CHARGING_ONLY] = enabled }
+        dataStore.edit { it[Keys.CHARGING_ONLY] = enabled }
     }
 
     suspend fun setPauseAllUploads(paused: Boolean) {
-        context.dataStore.edit { it[Keys.PAUSE_ALL_UPLOADS] = paused }
+        dataStore.edit { it[Keys.PAUSE_ALL_UPLOADS] = paused }
     }
 
     suspend fun setStrictDeleteVerification(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.STRICT_DELETE_VERIFICATION] = enabled }
+        dataStore.edit { it[Keys.STRICT_DELETE_VERIFICATION] = enabled }
+    }
+
+    suspend fun setEncryptionPlaceholderEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.ENCRYPTION_PLACEHOLDER] = enabled }
+    }
+
+    suspend fun setCustomGoogleClientId(clientId: String) {
+        dataStore.edit { it[Keys.CUSTOM_GOOGLE_CLIENT_ID] = clientId.trim() }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
-        context.dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+        dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
     }
 
-    suspend fun updateOnboardingDefaults(
-        phoneStorageTier: String,
-        preferredSources: Set<String>,
-        preferredBackendChoice: String,
-        wifiOnly: Boolean,
-        chargingOnly: Boolean,
-        encryptionPlaceholderEnabled: Boolean,
-        customGoogleClientId: String,
-    ) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.PHONE_STORAGE_TIER] = phoneStorageTier
-            prefs[Keys.PREFERRED_SOURCES] = preferredSources.joinToString(",")
-            prefs[Keys.PREFERRED_BACKEND_CHOICE] = preferredBackendChoice
-            prefs[Keys.WIFI_ONLY] = wifiOnly
-            prefs[Keys.CHARGING_ONLY] = chargingOnly
-            prefs[Keys.ENCRYPTION_PLACEHOLDER] = encryptionPlaceholderEnabled
-            prefs[Keys.CUSTOM_GOOGLE_CLIENT_ID] = customGoogleClientId.trim()
-            prefs[Keys.ROUTING_STRATEGY] = if (preferredBackendChoice == "BOTH") {
-                RoutingStrategy.MOST_FREE_SPACE.name
-            } else {
-                RoutingStrategy.PRIORITY.name
-            }
+    suspend fun applyOnboardingAnswers(answers: OnboardingAnswers): UserSettings {
+        val defaults = OnboardingDefaultsCalculator.calculateDefaults(answers)
+        dataStore.edit { prefs ->
+            prefs[Keys.PHONE_STORAGE_TIER] = defaults.phoneStorageTier
+            prefs[Keys.PREFERRED_SOURCES] = defaults.preferredSources.joinToString(",")
+            prefs[Keys.PREFERRED_BACKEND_CHOICE] = defaults.preferredBackendChoice
+            prefs[Keys.WIFI_ONLY] = defaults.wifiOnly
+            prefs[Keys.CHARGING_ONLY] = defaults.chargingOnly
+            prefs[Keys.STRICT_DELETE_VERIFICATION] = defaults.strictDeleteVerification
+            prefs[Keys.ENCRYPTION_PLACEHOLDER] = defaults.encryptionPlaceholderEnabled
+            prefs[Keys.CUSTOM_GOOGLE_CLIENT_ID] = defaults.customGoogleClientId
+            prefs[Keys.ROUTING_STRATEGY] = defaults.routingStrategy.name
             prefs[Keys.ONBOARDING_COMPLETED] = true
         }
+        return defaults
+    }
+
+    suspend fun skipOnboarding() {
+        applyOnboardingAnswers(OnboardingAnswers())
     }
 }
-
