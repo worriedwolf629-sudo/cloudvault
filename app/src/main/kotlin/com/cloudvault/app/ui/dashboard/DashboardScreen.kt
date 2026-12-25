@@ -50,6 +50,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.domain.model.BackendType
+import com.cloudvault.app.domain.upload.UploadScheduleMode
+import com.cloudvault.app.domain.upload.UploadSchedulePolicy
 import com.cloudvault.app.ui.accounts.AccountStatusBadge
 import com.cloudvault.app.ui.accounts.AccountsDialog
 import com.cloudvault.app.ui.accounts.GoogleDriveGuideCard
@@ -200,10 +202,15 @@ fun DashboardScreen(
                         Text(failedLabel, style = MaterialTheme.typography.bodyMedium)
                     }
                     val totalInternetBytes = state.pendingBytes + state.failedBytes
+                    val scheduleLabel = when (state.uploadScheduleMode) {
+                        UploadScheduleMode.ALWAYS -> if (state.wifiOnly) "Wi-Fi only" else "Auto"
+                        UploadScheduleMode.NIGHT_ONLY -> "Scheduled: ${UploadSchedulePolicy.formatWindow(state.uploadWindowStartHour, state.uploadWindowEndHour)}"
+                        UploadScheduleMode.MANUAL_ONLY -> "Manual only"
+                    }
                     val networkNote = when {
                         state.isPaused -> "Paused — ${Formatter.formatFileSize(context, totalInternetBytes)} waiting (not using internet)"
-                        state.wifiOnly -> "Internet needed to upload: ${Formatter.formatFileSize(context, totalInternetBytes)} (Wi-Fi only)"
-                        else -> "Internet needed to upload: ${Formatter.formatFileSize(context, totalInternetBytes)}"
+                        state.uploadScheduleMode == UploadScheduleMode.MANUAL_ONLY -> "Manual only — ${Formatter.formatFileSize(context, totalInternetBytes)} waiting until you tap Upload Now"
+                        else -> "Internet needed: ${Formatter.formatFileSize(context, totalInternetBytes)} ($scheduleLabel)"
                     }
                     Text(
                         text = networkNote,
@@ -218,6 +225,11 @@ fun DashboardScreen(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { viewModel.togglePauseUploads() }) {
                             Text(if (state.isPaused) "Resume Queue" else "Pause Queue")
+                        }
+                        if (totalInternetBytes > 0L) {
+                            OutlinedButton(onClick = { viewModel.uploadNow() }) {
+                                Text("Upload Now")
+                            }
                         }
                         OutlinedButton(
                             onClick = { viewModel.startFreeUpSpaceVerification() },

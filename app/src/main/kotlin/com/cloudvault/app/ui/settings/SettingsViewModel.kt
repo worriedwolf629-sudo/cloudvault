@@ -13,6 +13,8 @@ import com.cloudvault.app.data.security.PayloadKeyStore
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.RoutingStrategy
 import com.cloudvault.app.domain.router.FolderRouteResolver
+import com.cloudvault.app.domain.upload.UploadScheduleMode
+import com.cloudvault.app.domain.upload.UploadSchedulePolicy
 import com.cloudvault.app.worker.UploadScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -111,6 +113,36 @@ class SettingsViewModel @Inject constructor(
             } else {
                 uploadScheduler.enqueueUploads()
             }
+        }
+    }
+
+    fun setUploadScheduleMode(mode: UploadScheduleMode) {
+        viewModelScope.launch {
+            appPreferences.setUploadScheduleMode(mode)
+            when (mode) {
+                UploadScheduleMode.MANUAL_ONLY -> {
+                    uploadScheduler.cancelScheduledUploads()
+                    message.value = "Manual only: new files wait in queue until you tap Upload Now."
+                }
+                UploadScheduleMode.NIGHT_ONLY -> {
+                    uploadScheduler.enqueueUploads(replaceExisting = true)
+                    val s = uiState.value.userSettings
+                    message.value = "Scheduled uploads set (${UploadSchedulePolicy.formatWindow(s.uploadWindowStartHour, s.uploadWindowEndHour)})."
+                }
+                UploadScheduleMode.ALWAYS -> {
+                    uploadScheduler.enqueueUploads(replaceExisting = true)
+                    message.value = "Always auto-upload enabled (follows Wi-Fi / charging rules)."
+                }
+            }
+        }
+    }
+
+    fun setUploadWindow(startHour: Int, endHour: Int) {
+        viewModelScope.launch {
+            val s = ((startHour % 24) + 24) % 24
+            val e = ((endHour % 24) + 24) % 24
+            appPreferences.setUploadWindow(s, e)
+            uploadScheduler.enqueueUploads(replaceExisting = true)
         }
     }
 

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.cloudvault.app.domain.model.RoutingStrategy
+import com.cloudvault.app.domain.upload.UploadScheduleMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
@@ -36,6 +37,9 @@ data class UserSettings(
     val lastSnapshotAtMillis: Long = 0L,
     val lastSnapshotRemoteRef: String = "",
     val timelineGrouping: String = "DAY",
+    val uploadScheduleMode: UploadScheduleMode = UploadScheduleMode.ALWAYS,
+    val uploadWindowStartHour: Int = 23,
+    val uploadWindowEndHour: Int = 6,
 )
 
 @Singleton
@@ -65,6 +69,9 @@ class AppPreferences @Inject constructor(
         val LAST_SNAPSHOT_AT = longPreferencesKey("last_snapshot_at_millis")
         val LAST_SNAPSHOT_REMOTE_REF = stringPreferencesKey("last_snapshot_remote_ref")
         val TIMELINE_GROUPING = stringPreferencesKey("timeline_grouping")
+        val UPLOAD_SCHEDULE_MODE = stringPreferencesKey("upload_schedule_mode")
+        val UPLOAD_WINDOW_START_HOUR = intPreferencesKey("upload_window_start_hour")
+        val UPLOAD_WINDOW_END_HOUR = intPreferencesKey("upload_window_end_hour")
     }
 
     val settings: Flow<UserSettings> = dataStore.data.map { prefs ->
@@ -73,6 +80,9 @@ class AppPreferences @Inject constructor(
             .getOrDefault(RoutingStrategy.PRIORITY)
         val sourcesRaw = prefs[Keys.PREFERRED_SOURCES] ?: "Camera,WhatsApp"
         val sources = sourcesRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val scheduleRaw = prefs[Keys.UPLOAD_SCHEDULE_MODE] ?: UploadScheduleMode.ALWAYS.name
+        val scheduleMode = runCatching { UploadScheduleMode.valueOf(scheduleRaw) }
+            .getOrDefault(UploadScheduleMode.ALWAYS)
 
         UserSettings(
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
@@ -98,6 +108,9 @@ class AppPreferences @Inject constructor(
             lastSnapshotAtMillis = prefs[Keys.LAST_SNAPSHOT_AT] ?: 0L,
             lastSnapshotRemoteRef = prefs[Keys.LAST_SNAPSHOT_REMOTE_REF] ?: "",
             timelineGrouping = prefs[Keys.TIMELINE_GROUPING] ?: "DAY",
+            uploadScheduleMode = scheduleMode,
+            uploadWindowStartHour = (prefs[Keys.UPLOAD_WINDOW_START_HOUR] ?: 23).coerceIn(0, 23),
+            uploadWindowEndHour = (prefs[Keys.UPLOAD_WINDOW_END_HOUR] ?: 6).coerceIn(0, 23),
         )
     }
 
@@ -169,6 +182,17 @@ class AppPreferences @Inject constructor(
 
     suspend fun setTimelineGrouping(grouping: String) {
         dataStore.edit { it[Keys.TIMELINE_GROUPING] = if (grouping == "MONTH") "MONTH" else "DAY" }
+    }
+
+    suspend fun setUploadScheduleMode(mode: UploadScheduleMode) {
+        dataStore.edit { it[Keys.UPLOAD_SCHEDULE_MODE] = mode.name }
+    }
+
+    suspend fun setUploadWindow(startHour: Int, endHour: Int) {
+        dataStore.edit {
+            it[Keys.UPLOAD_WINDOW_START_HOUR] = ((startHour % 24) + 24) % 24
+            it[Keys.UPLOAD_WINDOW_END_HOUR] = ((endHour % 24) + 24) % 24
+        }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {

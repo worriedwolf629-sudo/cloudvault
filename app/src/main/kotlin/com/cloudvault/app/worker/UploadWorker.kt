@@ -12,18 +12,38 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.cloudvault.app.R
+import com.cloudvault.app.data.preferences.AppPreferences
 import com.cloudvault.app.domain.upload.UploadOrchestrator
+import com.cloudvault.app.domain.upload.UploadSchedulePolicy
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.flow.first
 
 @HiltWorker
 class UploadWorker @AssistedInject constructor(
     @Assisted private val appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val uploadOrchestrator: UploadOrchestrator,
+    private val appPreferences: AppPreferences,
+    private val uploadScheduler: UploadScheduler,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
+        val isManual = inputData.getBoolean(KEY_MANUAL_TRIGGER, false)
+        if (!isManual) {
+            val settings = appPreferences.settings.first()
+            if (settings.pauseAllUploads) return Result.success()
+            if (!UploadSchedulePolicy.isAutoUploadAllowedNow(
+                    mode = settings.uploadScheduleMode,
+                    startHour = settings.uploadWindowStartHour,
+                    endHour = settings.uploadWindowEndHour,
+                )
+            ) {
+                uploadScheduler.enqueueUploads(ignorePause = false)
+                return Result.success()
+            }
+        }
+
         ensureNotificationChannel()
         setForeground(createForegroundInfo("Preparing background uploads...", 0, 0, true))
 
@@ -90,6 +110,7 @@ class UploadWorker @AssistedInject constructor(
         const val WORK_NAME = "cloudvault_upload_work"
         const val CHANNEL_ID = "cloudvault_uploads"
         const val NOTIFICATION_ID = 1001
+        const val KEY_MANUAL_TRIGGER = "manual_trigger"
     }
 }
 

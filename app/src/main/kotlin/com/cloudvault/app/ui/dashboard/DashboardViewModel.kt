@@ -18,6 +18,7 @@ import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.router.DrivePoolQuotaSummary
 import com.cloudvault.app.domain.router.HybridStorageRouter
 import com.cloudvault.app.domain.upload.UploadOrchestrator
+import com.cloudvault.app.domain.upload.UploadScheduleMode
 import com.cloudvault.app.worker.UploadScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -59,6 +60,9 @@ data class DashboardUiState(
     val failedBytes: Long = 0L,
     val isPaused: Boolean = false,
     val wifiOnly: Boolean = true,
+    val uploadScheduleMode: UploadScheduleMode = UploadScheduleMode.ALWAYS,
+    val uploadWindowStartHour: Int = 23,
+    val uploadWindowEndHour: Int = 6,
     val reclaimableBytes: Long = 0L,
     val reclaimableFiles: List<FileRecordEntity> = emptyList(),
 )
@@ -92,12 +96,26 @@ class DashboardViewModel @Inject constructor(
         fileRecordDao.observeAll(),
         appPreferences.settings,
     ) { accounts, files, settings ->
-        buildState(accounts, files, settings.pauseAllUploads, settings.wifiOnly)
+        buildState(
+            accounts = accounts,
+            files = files,
+            isPaused = settings.pauseAllUploads,
+            wifiOnly = settings.wifiOnly,
+            scheduleMode = settings.uploadScheduleMode,
+            startHour = settings.uploadWindowStartHour,
+            endHour = settings.uploadWindowEndHour,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = DashboardUiState(),
     )
+
+    fun uploadNow() {
+        viewModelScope.launch {
+            uploadScheduler.enqueueUploads(ignorePause = true)
+        }
+    }
 
     fun togglePauseUploads() {
         viewModelScope.launch {
@@ -170,6 +188,9 @@ class DashboardViewModel @Inject constructor(
         files: List<FileRecordEntity>,
         isPaused: Boolean,
         wifiOnly: Boolean,
+        scheduleMode: UploadScheduleMode,
+        startHour: Int,
+        endHour: Int,
     ): DashboardUiState {
         val uploaded = files.filter { it.status == FileStatus.UPLOADED }
         val pendingItems = files.filter { it.status == FileStatus.PENDING || it.status == FileStatus.UPLOADING }
@@ -232,6 +253,9 @@ class DashboardViewModel @Inject constructor(
             failedBytes = failedBytes,
             isPaused = isPaused,
             wifiOnly = wifiOnly,
+            uploadScheduleMode = scheduleMode,
+            uploadWindowStartHour = startHour,
+            uploadWindowEndHour = endHour,
             reclaimableBytes = reclaimable,
             reclaimableFiles = reclaimableFiles,
         )

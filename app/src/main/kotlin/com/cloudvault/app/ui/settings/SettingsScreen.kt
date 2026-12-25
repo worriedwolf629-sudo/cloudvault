@@ -38,6 +38,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cloudvault.app.data.local.entity.FolderRouteEntity
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.RoutingStrategy
+import com.cloudvault.app.domain.upload.UploadScheduleMode
+import com.cloudvault.app.domain.upload.UploadSchedulePolicy
 import com.cloudvault.app.ui.accounts.AccountsDialog
 import com.cloudvault.app.ui.accounts.TelegramSetupDialog
 import com.cloudvault.app.util.PermissionHelper
@@ -153,6 +155,78 @@ fun SettingsScreen(
                             },
                         ) {
                             Text("Apply")
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "When to Upload Queue",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = when (settings.uploadScheduleMode) {
+                            UploadScheduleMode.ALWAYS -> "Uploads start automatically when new files are found (respecting Wi-Fi & charging)."
+                            UploadScheduleMode.NIGHT_ONLY -> "Files wait in queue and upload only between ${UploadSchedulePolicy.formatWindow(settings.uploadWindowStartHour, settings.uploadWindowEndHour)}."
+                            UploadScheduleMode.MANUAL_ONLY -> "Never auto-uploads. Files stay in queue until you tap Upload Now."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UploadScheduleMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = settings.uploadScheduleMode == mode,
+                                onClick = { viewModel.setUploadScheduleMode(mode) },
+                                label = { Text(mode.label) },
+                            )
+                        }
+                    }
+                    if (settings.uploadScheduleMode == UploadScheduleMode.NIGHT_ONLY) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Start: ${UploadSchedulePolicy.formatHour(settings.uploadWindowStartHour)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = { viewModel.setUploadWindow(settings.uploadWindowStartHour - 1, settings.uploadWindowEndHour) }) {
+                                    Text("−1h")
+                                }
+                                OutlinedButton(onClick = { viewModel.setUploadWindow(settings.uploadWindowStartHour + 1, settings.uploadWindowEndHour) }) {
+                                    Text("+1h")
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "End: ${UploadSchedulePolicy.formatHour(settings.uploadWindowEndHour)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = { viewModel.setUploadWindow(settings.uploadWindowStartHour, settings.uploadWindowEndHour - 1) }) {
+                                    Text("−1h")
+                                }
+                                OutlinedButton(onClick = { viewModel.setUploadWindow(settings.uploadWindowStartHour, settings.uploadWindowEndHour + 1) }) {
+                                    Text("+1h")
+                                }
+                            }
                         }
                     }
                 }
