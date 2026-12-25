@@ -5,6 +5,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,16 +15,21 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +48,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,21 +69,30 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -413,6 +430,48 @@ private fun PhotoVideoGrid(
     viewModel: GalleryViewModel,
     modifier: Modifier = Modifier,
 ) {
+    val gridState = rememberLazyGridState()
+    val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+
+    val (flatLabels, monthAnchors) = remember(groups) {
+        val labels = ArrayList<String>(groups.sumOf { it.items.size + 1 })
+        val anchors = ArrayList<Pair<String, Int>>(groups.size)
+        groups.forEach { group ->
+            anchors += group.dateLabel to labels.size
+            labels += group.dateLabel // header item
+            repeat(group.items.size) { labels += group.dateLabel }
+        }
+        labels to anchors
+    }
+    val totalGridItems = flatLabels.size
+    val maxIndex = (totalGridItems - 1).coerceAtLeast(1)
+
+    var trackHeightPx by remember { mutableFloatStateOf(0f) }
+    var isDraggingBar by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+
+    val scrollFraction by remember(maxIndex) {
+        derivedStateOf {
+            if (totalGridItems <= 1) {
+                0f
+            } else {
+                (gridState.firstVisibleItemIndex.toFloat() / maxIndex.toFloat()).coerceIn(0f, 1f)
+            }
+        }
+    }
+    val activeFraction = if (isDraggingBar) dragFraction else scrollFraction
+    val activeLabel = remember(flatLabels, activeFraction, isDraggingBar, gridState.firstVisibleItemIndex) {
+        if (flatLabels.isEmpty()) {
+            ""
+        } else if (isDraggingBar) {
+            val idx = (activeFraction * (flatLabels.size - 1)).toInt().coerceIn(0, flatLabels.lastIndex)
+            flatLabels[idx]
+        } else {
+            flatLabels[gridState.firstVisibleItemIndex.coerceIn(0, flatLabels.lastIndex)]
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -441,6 +500,31 @@ private fun PhotoVideoGrid(
             )
         }
 
+        if (grouping == "MONTH" && monthAnchors.size > 1) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(monthAnchors, key = { it.first }) { (label, targetIndex) ->
+                    val isCurrent = activeLabel == label
+                    FilterChip(
+                        selected = isCurrent,
+                        onClick = {
+                            coroutineScope.launch {
+                                gridState.scrollToItem(targetIndex)
+                            }
+                        },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color(0xB8141812),
+                            labelColor = Color(0xFFF8F6EF),
+                        ),
+                    )
+                }
+            }
+        }
+
         if (groups.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
@@ -455,13 +539,19 @@ private fun PhotoVideoGrid(
             return@Column
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 110.dp),
-            modifier = Modifier.weight(1f).fillMaxSize(),
-            contentPadding = PaddingValues(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
         ) {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Adaptive(minSize = 110.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
             groups.forEach { group ->
                 item(
                     key = "hdr_${group.dateLabel}",
@@ -558,6 +648,103 @@ private fun PhotoVideoGrid(
                             }
                             FileStatus.LOCAL_ONLY -> Unit
                         }
+                    }
+                }
+            }
+        }
+
+            // Right-side fast-scrollbar thumb with tap/drag jump & floating date/month pill
+            if (totalGridItems > 20) {
+                val thumbHeightDp = 48.dp
+                val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
+                val usableTrackPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
+                val thumbOffsetY = (activeFraction * usableTrackPx).roundToInt()
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .width(34.dp)
+                        .padding(vertical = 8.dp)
+                        .onSizeChanged { trackHeightPx = it.height.toFloat() }
+                        .pointerInput(totalGridItems, usableTrackPx) {
+                            detectTapGestures { offset ->
+                                val f = ((offset.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
+                                dragFraction = f
+                                val target = (f * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
+                                coroutineScope.launch { gridState.scrollToItem(target) }
+                            }
+                        }
+                        .pointerInput(totalGridItems, usableTrackPx) {
+                            detectVerticalDragGestures(
+                                onDragStart = { offset ->
+                                    isDraggingBar = true
+                                    val f = ((offset.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
+                                    dragFraction = f
+                                    val target = (f * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
+                                    coroutineScope.launch { gridState.scrollToItem(target) }
+                                },
+                                onDragEnd = { isDraggingBar = false },
+                                onDragCancel = { isDraggingBar = false },
+                                onVerticalDrag = { change, _ ->
+                                    change.consume()
+                                    val f = ((change.position.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
+                                    dragFraction = f
+                                    val target = (f * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
+                                    coroutineScope.launch { gridState.scrollToItem(target) }
+                                },
+                            )
+                        },
+                ) {
+                    // Subtle vertical rail line
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 10.dp)
+                            .fillMaxHeight()
+                            .width(3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color.White.copy(alpha = 0.20f)),
+                    )
+                    // Draggable thumb handle
+                    Surface(
+                        color = if (isDraggingBar) MaterialTheme.colorScheme.primary else Color(0xE6DCE5D4),
+                        shape = RoundedCornerShape(18.dp),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset { IntOffset(x = 0, y = thumbOffsetY) }
+                            .size(width = 24.dp, height = thumbHeightDp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.UnfoldMore,
+                                contentDescription = "Fast scroll",
+                                tint = Color(0xFF141812),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Floating Month / Date bubble while dragging
+                if (isDraggingBar && activeLabel.isNotBlank()) {
+                    Surface(
+                        color = Color(0xF01B2118),
+                        shape = RoundedCornerShape(14.dp),
+                        shadowElevation = 8.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(end = 42.dp, top = 8.dp)
+                            .offset { IntOffset(x = 0, y = thumbOffsetY) },
+                    ) {
+                        Text(
+                            text = activeLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFF8F6EF),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
                     }
                 }
             }
