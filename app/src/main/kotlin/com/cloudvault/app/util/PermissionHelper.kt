@@ -37,9 +37,18 @@ object PermissionHelper {
     }
 
     fun hasMediaPermissions(context: Context): Boolean {
-        return requiredMediaPermissions().all { permission ->
+        val fullGranted = requiredMediaPermissions().all { permission ->
             ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
         }
+        if (fullGranted) return true
+        // Support Android 14+ partial photo/video access ("Allow limited access")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+        return false
     }
 
     fun hasNotificationPermission(context: Context): Boolean {

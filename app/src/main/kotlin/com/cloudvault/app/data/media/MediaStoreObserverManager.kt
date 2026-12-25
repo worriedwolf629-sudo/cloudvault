@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -55,6 +56,29 @@ class MediaStoreObserverManager @Inject constructor(
             ExistingPeriodicWorkPolicy.KEEP,
             periodic,
         )
+
+        // OS-level content URI trigger wakes MediaScanWorker even if the app process was killed
+        scheduleContentUriWatch()
+    }
+
+    fun scheduleContentUriWatch() {
+        val constraints = Constraints.Builder()
+            .addContentUriTrigger(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true)
+            .addContentUriTrigger(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
+            .addContentUriTrigger(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true)
+            .setTriggerContentUpdateDelay(2, TimeUnit.SECONDS)
+            .setTriggerContentMaxDelay(10, TimeUnit.SECONDS)
+            .build()
+
+        val request = OneTimeWorkRequestBuilder<MediaScanWorker>()
+            .setConstraints(constraints)
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            MediaScanWorker.CONTENT_TRIGGER_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            request,
+        )
     }
 
     fun triggerImmediateScan() {
@@ -70,4 +94,3 @@ class MediaStoreObserverManager @Inject constructor(
         const val DEBOUNCE_MS = 2_000L
     }
 }
-

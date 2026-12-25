@@ -3,13 +3,16 @@ package com.cloudvault.app.ui.gallery
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.dao.FileRecordDao
+import com.cloudvault.app.data.local.dao.SyncQueueDao
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.data.local.entity.SyncQueueEntity
 import com.cloudvault.app.data.media.MediaPlaybackResolver
 import com.cloudvault.app.data.media.MediaStoreObserverManager
 import com.cloudvault.app.data.media.ResolvedMediaSource
@@ -23,8 +26,11 @@ import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.MediaCategory
 import com.cloudvault.app.playback.AudioPlaybackState
 import com.cloudvault.app.playback.AudioPlayerController
+import com.cloudvault.app.util.Sha256Hasher
+import com.cloudvault.app.worker.UploadScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +38,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.time.Instant
 import java.time.ZoneId
@@ -57,8 +65,10 @@ data class GalleryUiState(
 @HiltViewModel
 class GalleryViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
-    fileRecordDao: FileRecordDao,
+    private val fileRecordDao: FileRecordDao,
     backendAccountDao: BackendAccountDao,
+    private val syncQueueDao: SyncQueueDao,
+    private val uploadScheduler: UploadScheduler,
     private val backendRegistry: BackendRegistry,
     private val thumbnailCacheManager: ThumbnailCacheManager,
     private val mediaPlaybackResolver: MediaPlaybackResolver,
@@ -236,6 +246,152 @@ class GalleryViewModel @Inject constructor(
 
     fun scanNow() {
         mediaStoreObserverManager.triggerImmediateScan()
+        _fileActionMessage.value = "Scanning phone folders for new photos, videos & files..."
+    }
+
+    fun onPermissionsUpdated(granted: Boolean) {
+        if (granted) {
+            mediaStoreObserverManager.scheduleContentUriWatch()
+            mediaStoreObserverManager.triggerImmediateScan()
+            _fileActionMessage.value = "Access granted! Auto-sync is ON — scanning your phone now."
+        } else {
+            _fileActionMessage.value = "Allow Photos & Media access so Camera auto-sync can work."
+        }
+    }
+
+    fun importPickedFiles(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _fileActionMessage.value = "Adding ${uris.size} file(s)..."
+            var added = 0
+            var duplicates = 0
+            var failed = 0
+            val importDir = File(context.filesDir, "picked_imports").apply { mkdirs() }
+
+            withContext(Dispatchers.IO) {
+                for (uri in uris) {
+                    runCatching {
+                        context.contentResolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    }
+                    val ok = runCatching {
+                        val (displayName, reportedSize) = queryDisplayNameAndSize(uri)
+                        val mime = context.contentResolver.getType(uri) ?: guessMimeFromName(displayName)
+                        val category = inferCategory(mime, displayName)
+                        val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_").takeLast(90)
+                        val tempFile = File.createTempFile("pick_", "_$safeName", importDir)
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            FileOutputStream(tempFile).use { output -> input.copyTo(output) }
+                        } ?: throw IllegalStateException("Cannot read selected file")
+
+                        val actualSize = tempFile.length().takeIf { it > 0L } ?: reportedSize
+                        val sha256 = Sha256Hasher.hash(tempFile)
+                        if (fileRecordDao.findBySha256(sha256) != null) {
+                            tempFile.delete()
+                            duplicates++
+                            return@runCatching
+                        }
+
+                        val finalFile = File(importDir, "${sha256.take(12)}_$safeName")
+                        if (!tempFile.renameTo(finalFile)) {
+                            tempFile.copyTo(finalFile, overwrite = true)
+                            tempFile.delete()
+                        }
+
+                        val nowSec = System.currentTimeMillis() / 1000L
+                        val rowId = fileRecordDao.insertIgnore(
+                            FileRecordEntity(
+                                contentUri = Uri.fromFile(finalFile).toString(),
+                                localPath = finalFile.absolutePath,
+                                fileName = displayName,
+                                mimeType = mime,
+                                category = category,
+                                bucketName = "Picked",
+                                relativePath = "Picked/",
+                                sizeBytes = actualSize,
+                                sha256 = sha256,
+                                dateAddedSeconds = nowSec,
+                                dateModifiedSeconds = nowSec,
+                                status = FileStatus.PENDING,
+                            ),
+                        )
+                        if (rowId > 0L) {
+                            syncQueueDao.insertIgnore(
+                                SyncQueueEntity(
+                                    assetId = rowId,
+                                    targetProvider = "AUTO",
+                                    retryCount = 0,
+                                    nextRetryAt = 0L,
+                                    priority = 0,
+                                ),
+                            )
+                            added++
+                        } else {
+                            finalFile.delete()
+                            duplicates++
+                        }
+                    }
+                    if (ok.isFailure) failed++
+                }
+                if (added > 0) {
+                    uploadScheduler.enqueueUploads(ignorePause = false)
+                }
+            }
+
+            _fileActionMessage.value = buildString {
+                if (added > 0) append("Added $added file(s) to upload queue!")
+                if (duplicates > 0) append("${if (isNotEmpty()) " • " else ""}$duplicates duplicate skipped")
+                if (failed > 0) append("${if (isNotEmpty()) " • " else ""}$failed failed to read")
+                if (isEmpty()) append("No new files added.")
+            }
+        }
+    }
+
+    private fun queryDisplayNameAndSize(uri: Uri): Pair<String, Long> {
+        var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file_${System.currentTimeMillis()}"
+        var size = 0L
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (nameIdx >= 0 && !cursor.isNull(nameIdx)) name = cursor.getString(nameIdx)
+                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) size = cursor.getLong(sizeIdx)
+                    }
+                }
+        }
+        return name to size
+    }
+
+    private fun guessMimeFromName(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "dng" -> "image/x-adobe-dng"
+            "mp4" -> "video/mp4"
+            "mkv" -> "video/x-matroska"
+            "mp3" -> "audio/mpeg"
+            "flac" -> "audio/flac"
+            "m4a" -> "audio/mp4"
+            "pdf" -> "application/pdf"
+            else -> "application/octet-stream"
+        }
+    }
+
+    private fun inferCategory(mime: String, name: String): MediaCategory {
+        val m = mime.lowercase()
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return when {
+            m.startsWith("image/") || ext in setOf("jpg", "jpeg", "png", "webp", "dng", "raw", "heic") -> MediaCategory.IMAGE
+            m.startsWith("video/") || ext in setOf("mp4", "mkv", "mov", "webm") -> MediaCategory.VIDEO
+            m.startsWith("audio/") || ext in setOf("mp3", "m4a", "flac", "wav", "ogg", "opus") -> MediaCategory.AUDIO
+            else -> MediaCategory.DOCUMENT
+        }
     }
 
     fun closeViewer() {

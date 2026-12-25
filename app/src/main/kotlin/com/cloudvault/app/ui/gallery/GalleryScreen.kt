@@ -1,6 +1,8 @@
 package com.cloudvault.app.ui.gallery
 
 import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Description
@@ -34,9 +37,11 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.VideoFile
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,6 +75,7 @@ import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.MediaCategory
 import com.cloudvault.app.playback.AudioPlaybackState
+import com.cloudvault.app.util.PermissionHelper
 
 @Composable
 fun GalleryScreen(
@@ -78,7 +85,25 @@ fun GalleryScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val viewerState by viewModel.viewerState.collectAsStateWithLifecycle()
     val fileMessage by viewModel.fileActionMessage.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var hasMediaPerm by remember { mutableStateOf(PermissionHelper.hasMediaPermissions(context)) }
+
+    val pickFilesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.importPickedFiles(uris)
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        val granted = PermissionHelper.hasMediaPermissions(context)
+        hasMediaPerm = granted
+        viewModel.onPermissionsUpdated(granted)
+    }
 
     MediaViewerDialog(
         state = viewerState,
@@ -107,9 +132,54 @@ fun GalleryScreen(
                     color = Color(0xFFF8F6EF),
                 )
             }
-            OutlinedButton(onClick = viewModel::scanNow) {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text("  Scan")
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(onClick = {
+                    if (!PermissionHelper.hasMediaPermissions(context)) {
+                        permissionLauncher.launch(PermissionHelper.allRuntimePermissions().toTypedArray())
+                    } else {
+                        hasMediaPerm = true
+                        viewModel.scanNow()
+                    }
+                }) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("  Scan")
+                }
+                Button(onClick = { pickFilesLauncher.launch(arrayOf("*/*")) }) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("  Pick File")
+                }
+            }
+        }
+
+        if (!hasMediaPerm) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Allow Photos & Videos access to turn on Camera auto-sync.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    )
+                    Button(onClick = {
+                        permissionLauncher.launch(PermissionHelper.allRuntimePermissions().toTypedArray())
+                    }) {
+                        Text("Allow")
+                    }
+                }
             }
         }
 
@@ -210,11 +280,19 @@ private fun PhotoVideoGrid(
                 selected = grouping == "DAY",
                 onClick = { onGroupingChange("DAY") },
                 label = { Text("By Day") },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = Color(0xB8141812),
+                    labelColor = Color(0xFFF8F6EF),
+                ),
             )
             FilterChip(
                 selected = grouping == "MONTH",
                 onClick = { onGroupingChange("MONTH") },
                 label = { Text("By Month") },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = Color(0xB8141812),
+                    labelColor = Color(0xFFF8F6EF),
+                ),
             )
         }
 
