@@ -343,6 +343,11 @@ fun SettingsScreen(
                         fontWeight = FontWeight.Medium,
                     )
                     RuleSwitchRow(
+                        label = "Auto-add new files to upload queue",
+                        checked = settings.autoQueueNewFiles,
+                        onCheckedChange = viewModel::setAutoQueueNewFiles,
+                    )
+                    RuleSwitchRow(
                         label = "Wi-Fi only",
                         checked = settings.wifiOnly,
                         onCheckedChange = viewModel::setWifiOnly,

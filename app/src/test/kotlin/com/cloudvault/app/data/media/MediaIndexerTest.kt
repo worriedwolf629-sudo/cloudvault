@@ -86,6 +86,7 @@ class MediaIndexerTest {
         val summary1 = indexer.indexDiscoveredItems(
             items = listOf(firstItem, duplicateSameContent, uniqueDoc),
             openStream = { item -> streams[item.contentUri]?.let { ByteArrayInputStream(it) } },
+            autoQueueNewFiles = false,
         )
 
         assertEquals(3, summary1.scannedCount)
@@ -94,7 +95,7 @@ class MediaIndexerTest {
 
         val stored = fileDao.snapshot()
         assertEquals(2, stored.size)
-        assertEquals(FileStatus.PENDING, stored[0].status)
+        assertEquals(FileStatus.LOCAL_ONLY, stored[0].status)
         assertEquals(7L, stored[0].targetAccountId) // WhatsApp routed to Telegram account 7
 
         // Re-scanning the exact same items inserts 0 new records
@@ -105,6 +106,32 @@ class MediaIndexerTest {
         assertEquals(0, summary2.insertedCount)
         assertEquals(3, summary2.duplicateSkippedCount)
         assertEquals(2, fileDao.snapshot().size)
+    }
+
+    @Test
+    fun autoQueueEnabled_insertsAsPending() = runTest {
+        val fileDao = InMemoryFileRecordDao()
+        val routeDao = InMemoryFolderRouteDao()
+        val accountDao = InMemoryBackendAccountDao(emptyList())
+        val indexer = MediaIndexer(fileDao, routeDao, accountDao, FolderRouteResolver())
+        val payload = "auto-queued-bytes".toByteArray()
+        val item = DiscoveredMediaItem(
+            contentUri = "content://media/external/video/media/9",
+            fileName = "clip.mp4",
+            mimeType = "video/mp4",
+            category = MediaCategory.VIDEO,
+            bucketName = "Camera",
+            relativePath = "DCIM/Camera/",
+            sizeBytes = payload.size.toLong(),
+            dateAddedSeconds = 2000L,
+            dateModifiedSeconds = 2000L,
+        )
+        indexer.indexDiscoveredItems(
+            items = listOf(item),
+            openStream = { ByteArrayInputStream(payload) },
+            autoQueueNewFiles = true,
+        )
+        assertEquals(FileStatus.PENDING, fileDao.snapshot().single().status)
     }
 }
 
@@ -148,6 +175,9 @@ private class InMemoryFileRecordDao : FileRecordDao {
     override suspend fun updateThumbnailRemote(id: Long, remoteRef: String, accountId: Long, updatedAt: Long) {}
     override suspend fun markFailed(id: Long, error: String?, updatedAt: Long) {}
     override suspend fun resetToPending(id: Long, updatedAt: Long) {}
+    override suspend fun enqueueForUpload(id: Long, accountId: Long?, primaryProvider: String?, updatedAt: Long) {}
+    override suspend fun removeFromQueue(id: Long, updatedAt: Long) {}
+    override suspend fun clearAllQueuedToLocalOnly(updatedAt: Long) {}
     override suspend fun markLocalDeleted(id: Long, updatedAt: Long) {}
     override fun observeTotalUploadedBytes() = rows.map { list -> list.filter { it.status == FileStatus.UPLOADED }.sumOf { it.sizeBytes } }
     override suspend fun getUploadedBytesForAccount(accountId: Long) = rows.value.filter { it.status == FileStatus.UPLOADED && it.targetAccountId == accountId }.sumOf { it.sizeBytes }

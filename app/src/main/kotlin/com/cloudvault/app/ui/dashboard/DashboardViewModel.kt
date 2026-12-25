@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.dao.FileRecordDao
+import com.cloudvault.app.data.local.dao.SyncQueueDao
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.data.media.MediaStoreDeleteHelper
@@ -79,7 +80,8 @@ sealed interface FreeUpSpaceState {
 class DashboardViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     backendAccountDao: BackendAccountDao,
-    fileRecordDao: FileRecordDao,
+    private val fileRecordDao: FileRecordDao,
+    private val syncQueueDao: SyncQueueDao,
     private val safeDeleteVerifier: SafeDeleteVerifier,
     private val mediaStoreDeleteHelper: MediaStoreDeleteHelper,
     private val appPreferences: AppPreferences,
@@ -114,6 +116,14 @@ class DashboardViewModel @Inject constructor(
     fun uploadNow() {
         viewModelScope.launch {
             uploadScheduler.enqueueUploads(ignorePause = true)
+        }
+    }
+
+    fun clearQueueToLocalOnly() {
+        viewModelScope.launch {
+            fileRecordDao.clearAllQueuedToLocalOnly()
+            syncQueueDao.clearAll()
+            uploadScheduler.cancelScheduledUploads()
         }
     }
 

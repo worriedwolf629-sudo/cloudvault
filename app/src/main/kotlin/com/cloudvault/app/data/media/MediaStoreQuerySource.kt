@@ -23,35 +23,39 @@ class MediaStoreQuerySource @Inject constructor(
 
     fun queryAllMedia(): List<DiscoveredMediaItem> {
         val results = LinkedHashMap<String, DiscoveredMediaItem>()
+        val seenPaths = HashSet<String>()
+
+        fun addItem(item: DiscoveredMediaItem) {
+            if (results.containsKey(item.contentUri)) return
+            val path = item.localPath
+            if (!path.isNullOrBlank() && !seenPaths.add(path)) return
+            results[item.contentUri] = item
+        }
 
         queryCollection(
             collectionUri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             category = MediaCategory.IMAGE,
             selection = null,
             selectionArgs = null,
-        ).forEach { results[it.contentUri] = it }
+        ).forEach(::addItem)
 
         queryCollection(
             collectionUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
             category = MediaCategory.VIDEO,
             selection = null,
             selectionArgs = null,
-        ).forEach { results[it.contentUri] = it }
+        ).forEach(::addItem)
 
         queryCollection(
             collectionUri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             category = MediaCategory.AUDIO,
             selection = null,
             selectionArgs = null,
-        ).forEach { results[it.contentUri] = it }
+        ).forEach(::addItem)
 
-        queryDocumentsAndWhatsAppFromFiles().forEach {
-            results.putIfAbsent(it.contentUri, it)
-        }
+        queryDocumentsAndWhatsAppFromFiles().forEach(::addItem)
 
-        queryWhatsAppFilesystemFallback().forEach {
-            results.putIfAbsent(it.contentUri, it)
-        }
+        queryAllUserStorageFilesFallback().forEach(::addItem)
 
         return results.values.toList()
     }
@@ -243,17 +247,30 @@ class MediaStoreQuerySource @Inject constructor(
         return items
     }
 
-    private fun queryWhatsAppFilesystemFallback(): List<DiscoveredMediaItem> {
+    private fun queryAllUserStorageFilesFallback(): List<DiscoveredMediaItem> {
         val extRoot = runCatching { Environment.getExternalStorageDirectory() }.getOrNull() ?: return emptyList()
-        val whatsappRoots = listOf(
-            File(extRoot, "WhatsApp/Media"),
-            File(extRoot, "Android/media/com.whatsapp/WhatsApp/Media"),
-            File(extRoot, "Android/media/com.whatsapp.w4b/WhatsApp Business/Media"),
-        )
+        val hasFullAccess = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+        val roots = buildList {
+            add(File(extRoot, "WhatsApp/Media"))
+            add(File(extRoot, "Android/media/com.whatsapp/WhatsApp/Media"))
+            add(File(extRoot, "Android/media/com.whatsapp.w4b/WhatsApp Business/Media"))
+            if (hasFullAccess) {
+                add(File(extRoot, "Download"))
+                add(File(extRoot, "Documents"))
+                add(File(extRoot, "Movies"))
+                add(File(extRoot, "Music"))
+                add(File(extRoot, "Podcasts"))
+                add(File(extRoot, "Recordings"))
+                add(File(extRoot, "Books"))
+                add(File(extRoot, "Pictures"))
+                add(File(extRoot, "DCIM"))
+            }
+        }
         val items = mutableListOf<DiscoveredMediaItem>()
-        whatsappRoots.filter { it.exists() && it.canRead() }.forEach { root ->
+        roots.filter { it.exists() && it.canRead() }.forEach { root ->
             root.walkTopDown()
-                .maxDepth(4)
+                .onEnter { dir -> !dir.name.startsWith(".") }
+                .maxDepth(5)
                 .filter { it.isFile && !it.name.startsWith(".") && it.length() > 0L }
                 .forEach { file ->
                     val category = resolveCategoryFromName(file.name) ?: return@forEach
@@ -264,7 +281,7 @@ class MediaStoreQuerySource @Inject constructor(
                         fileName = file.name,
                         mimeType = guessMimeType(file.name, category),
                         category = category,
-                        bucketName = file.parentFile?.name ?: "WhatsApp",
+                        bucketName = file.parentFile?.name ?: root.name,
                         relativePath = file.parentFile?.relativeToOrSelf(extRoot)?.path,
                         sizeBytes = file.length(),
                         dateAddedSeconds = modifiedSec,
@@ -321,12 +338,34 @@ class MediaStoreQuerySource @Inject constructor(
             "jpg", "jpeg" -> "image/jpeg"
             "png" -> "image/png"
             "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            "heic", "heif" -> "image/heif"
             "mp4" -> "video/mp4"
             "mkv" -> "video/x-matroska"
+            "mov" -> "video/quicktime"
+            "webm" -> "video/webm"
+            "3gp" -> "video/3gpp"
             "mp3" -> "audio/mpeg"
             "m4a" -> "audio/mp4"
+            "aac" -> "audio/aac"
+            "wav" -> "audio/wav"
+            "flac" -> "audio/flac"
             "opus", "ogg" -> "audio/ogg"
             "pdf" -> "application/pdf"
+            "doc" -> "application/msword"
+            "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "xls" -> "application/vnd.ms-excel"
+            "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            "ppt" -> "application/vnd.ms-powerpoint"
+            "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            "txt", "md", "log" -> "text/plain"
+            "csv" -> "text/csv"
+            "json" -> "application/json"
+            "zip" -> "application/zip"
+            "rar" -> "application/vnd.rar"
+            "7z" -> "application/x-7z-compressed"
+            "apk" -> "application/vnd.android.package-archive"
+            "epub" -> "application/epub+zip"
             else -> when (category) {
                 MediaCategory.IMAGE -> "image/*"
                 MediaCategory.VIDEO -> "video/*"
@@ -340,7 +379,11 @@ class MediaStoreQuerySource @Inject constructor(
         val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "gif")
         val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "mov", "3gp", "webm")
         val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac")
-        val DOCUMENT_EXTENSIONS = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "zip")
+        val DOCUMENT_EXTENSIONS = setOf(
+            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+            "odt", "odp", "ods", "rtf", "txt", "csv", "md", "json", "xml",
+            "zip", "rar", "7z", "tar", "gz", "apk", "epub",
+        )
     }
 }
 

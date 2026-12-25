@@ -383,6 +383,9 @@ private class TestFileRecordDao(initial: List<FileRecordEntity>) : FileRecordDao
     override suspend fun resetToPending(id: Long, updatedAt: Long) {
         rows.value = rows.value.map { if (it.id == id) it.copy(status = FileStatus.PENDING, lastError = null) else it }
     }
+    override suspend fun enqueueForUpload(id: Long, accountId: Long?, primaryProvider: String?, updatedAt: Long) {}
+    override suspend fun removeFromQueue(id: Long, updatedAt: Long) {}
+    override suspend fun clearAllQueuedToLocalOnly(updatedAt: Long) {}
     override suspend fun markLocalDeleted(id: Long, updatedAt: Long) {}
     override fun observeTotalUploadedBytes() = rows.map { list -> list.filter { it.status == FileStatus.UPLOADED }.sumOf { it.sizeBytes } }
     override suspend fun getUploadedBytesForAccount(accountId: Long) = rows.value.filter { it.status == FileStatus.UPLOADED && it.targetAccountId == accountId }.sumOf { it.sizeBytes }

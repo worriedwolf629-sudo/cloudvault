@@ -18,6 +18,7 @@ import com.cloudvault.app.data.security.PayloadCryptoEngine
 import com.cloudvault.app.data.security.PayloadKeyStore
 import com.cloudvault.app.domain.backend.BackendRegistry
 import com.cloudvault.app.domain.model.AccountStatus
+import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.UploadRequest
 import com.cloudvault.app.domain.router.FolderRouteResolver
@@ -243,6 +244,12 @@ class UploadOrchestrator(
             nowMillis = now,
         )
 
+        val userPreferredBackend = when (record.primaryProvider) {
+            "TELEGRAM" -> BackendType.TELEGRAM
+            "GDRIVE_POOL" -> BackendType.GOOGLE_DRIVE
+            else -> matchedRoute?.preferredBackendType
+        }
+
         val decision = hybridStorageRouter.selectDestination(
             accounts = accounts,
             request = RoutingRequest(
@@ -250,7 +257,7 @@ class UploadOrchestrator(
                 mimeType = record.mimeType,
                 fileSizeBytes = record.sizeBytes,
                 preferredAccountId = record.targetAccountId ?: matchedRoute?.preferredAccountId,
-                preferredBackendType = matchedRoute?.preferredBackendType,
+                preferredBackendType = userPreferredBackend,
                 requireAuthenticated = true,
             ),
             policy = policy,

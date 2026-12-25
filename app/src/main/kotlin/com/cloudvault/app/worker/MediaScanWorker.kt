@@ -9,9 +9,11 @@ import com.cloudvault.app.data.media.ExifMetadataExtractor
 import com.cloudvault.app.data.media.MediaIndexer
 import com.cloudvault.app.data.media.MediaStoreObserverManager
 import com.cloudvault.app.data.media.MediaStoreQuerySource
+import com.cloudvault.app.data.preferences.AppPreferences
 import com.cloudvault.app.util.PermissionHelper
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.flow.first
 
 @HiltWorker
 class MediaScanWorker @AssistedInject constructor(
@@ -23,6 +25,7 @@ class MediaScanWorker @AssistedInject constructor(
     private val syncQueueDao: SyncQueueDao,
     private val uploadScheduler: UploadScheduler,
     private val mediaStoreObserverManager: MediaStoreObserverManager,
+    private val appPreferences: AppPreferences,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -31,14 +34,16 @@ class MediaScanWorker @AssistedInject constructor(
                 return Result.success()
             }
 
+            val autoQueue = appPreferences.settings.first().autoQueueNewFiles
             val discovered = querySource.queryAllMedia()
             val summary = mediaIndexer.indexDiscoveredItems(
                 items = discovered,
                 openStream = { item -> querySource.openInputStream(item) },
                 extractMetadata = { item -> exifMetadataExtractor.extract(item) },
                 syncQueueDao = syncQueueDao,
+                autoQueueNewFiles = autoQueue,
             )
-            if (summary.insertedCount > 0) {
+            if (autoQueue && summary.insertedCount > 0) {
                 uploadScheduler.enqueueUploads()
             }
             Result.success()

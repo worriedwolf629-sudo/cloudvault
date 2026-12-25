@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
@@ -34,9 +38,11 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.VideoFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -48,10 +54,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,13 +77,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.MediaCategory
 import com.cloudvault.app.playback.AudioPlaybackState
 import com.cloudvault.app.util.PermissionHelper
+
+private enum class FileFilter(val label: String) {
+    ALL("All Files"),
+    DOCS("Docs"),
+    PDF("PDF"),
+    PPT("PPT"),
+    VIDEO("Video"),
+    AUDIO("Music"),
+    OTHER("Other"),
+}
 
 @Composable
 fun GalleryScreen(
@@ -86,8 +108,29 @@ fun GalleryScreen(
     val viewerState by viewModel.viewerState.collectAsStateWithLifecycle()
     val fileMessage by viewModel.fileActionMessage.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var hasMediaPerm by remember { mutableStateOf(PermissionHelper.hasMediaPermissions(context)) }
+    var hasAllFiles by remember { mutableStateOf(PermissionHelper.hasAllFilesAccess()) }
+    var uploadTargetRecord by remember { mutableStateOf<FileRecordEntity?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val nowMedia = PermissionHelper.hasMediaPermissions(context)
+                val nowAllFiles = PermissionHelper.hasAllFilesAccess()
+                val newlyGrantedAll = !hasAllFiles && nowAllFiles
+                hasMediaPerm = nowMedia
+                hasAllFiles = nowAllFiles
+                if (newlyGrantedAll) {
+                    viewModel.scanNow()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val pickFilesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
@@ -108,7 +151,23 @@ fun GalleryScreen(
     MediaViewerDialog(
         state = viewerState,
         onDismiss = viewModel::closeViewer,
+        onChooseDestination = { record -> uploadTargetRecord = record },
     )
+
+    uploadTargetRecord?.let { target ->
+        UploadDestinationDialog(
+            record = target,
+            onDismiss = { uploadTargetRecord = null },
+            onSelectDestination = { backendType ->
+                viewModel.queueFileForDestination(target, backendType)
+                uploadTargetRecord = null
+            },
+            onRemoveFromQueue = {
+                viewModel.removeFromQueue(target)
+                uploadTargetRecord = null
+            },
+        )
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -169,13 +228,42 @@ fun GalleryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Allow Photos & Videos access to turn on Camera auto-sync.",
+                        text = "Allow Photos, Videos & Music access to browse your phone media here.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.weight(1f).padding(end = 8.dp),
                     )
                     Button(onClick = {
                         permissionLauncher.launch(PermissionHelper.allRuntimePermissions().toTypedArray())
+                    }) {
+                        Text("Allow")
+                    }
+                }
+            }
+        } else if (!hasAllFiles) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Allow All Files Access to see PDFs, PPTs, Word, Excel, ZIPs & Downloads here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    )
+                    Button(onClick = {
+                        runCatching {
+                            context.startActivity(PermissionHelper.allFilesAccessIntent(context))
+                        }
                     }) {
                         Text("Allow")
                     }
@@ -243,6 +331,7 @@ fun GalleryScreen(
                 tracks = state.audioItems,
                 playback = state.audioPlayback,
                 onPlayTrack = viewModel::playAudioTrack,
+                onUploadTrack = { track -> uploadTargetRecord = track },
                 onTogglePlayPause = viewModel::toggleAudioPlayPause,
                 onSeek = viewModel::seekAudio,
                 onSkipNext = viewModel::skipNextAudio,
@@ -250,14 +339,67 @@ fun GalleryScreen(
                 modifier = Modifier.weight(1f),
             )
             2 -> DocumentsAndFilesTab(
-                documents = state.documentItems,
                 allFiles = state.allFiles,
                 sourceBadgeFor = viewModel::sourceBadgeFor,
                 onOpenRecord = viewModel::openAnyRecord,
+                onUploadRecord = { record -> uploadTargetRecord = record },
                 modifier = Modifier.weight(1f),
             )
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UploadDestinationDialog(
+    record: FileRecordEntity,
+    onDismiss: () -> Unit,
+    onSelectDestination: (BackendType?) -> Unit,
+    onRemoveFromQueue: () -> Unit,
+) {
+    val isQueued = record.status == FileStatus.PENDING || record.status == FileStatus.FAILED
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Where should we upload this?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = record.fileName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "All uploads are encrypted on your phone before leaving it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(onClick = { onSelectDestination(BackendType.TELEGRAM) }) {
+                        Text("Telegram (Encrypted)")
+                    }
+                    Button(onClick = { onSelectDestination(BackendType.GOOGLE_DRIVE) }) {
+                        Text("Google Drive")
+                    }
+                    OutlinedButton(onClick = { onSelectDestination(null) }) {
+                        Text("Auto Router")
+                    }
+                    if (isQueued) {
+                        OutlinedButton(onClick = onRemoveFromQueue) {
+                            Text("Remove from Queue")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
 }
 
 @Composable
@@ -369,30 +511,49 @@ private fun PhotoVideoGrid(
                                     .size(15.dp),
                             )
                         }
-                        if (item.status == FileStatus.UPLOADED) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(4.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(Color.Black.copy(alpha = 0.62f))
-                                    .padding(horizontal = 4.dp, vertical = 1.dp),
-                            ) {
-                                Text(
-                                    text = viewModel.sourceBadgeFor(item),
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.labelSmall,
+                        when (item.status) {
+                            FileStatus.UPLOADED -> {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(4.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(Color.Black.copy(alpha = 0.62f))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                ) {
+                                    Text(
+                                        text = viewModel.sourceBadgeFor(item),
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudDone,
+                                    contentDescription = "Backed up",
+                                    tint = Color(0xFF2CE3F5),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(4.dp)
+                                        .size(16.dp),
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Rounded.CloudDone,
-                                contentDescription = "Backed up",
-                                tint = Color(0xFF2CE3F5),
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(4.dp)
-                                    .size(16.dp),
-                            )
+                            FileStatus.PENDING, FileStatus.UPLOADING, FileStatus.FAILED -> {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(4.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(Color(0xCC5C4200))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                ) {
+                                    Text(
+                                        text = if (item.status == FileStatus.FAILED) "Retry" else "Queued",
+                                        color = Color(0xFFFFE58A),
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
+                            FileStatus.LOCAL_ONLY -> Unit
                         }
                     }
                 }
@@ -403,33 +564,50 @@ private fun PhotoVideoGrid(
 
 @Composable
 private fun DocumentsAndFilesTab(
-    documents: List<FileRecordEntity>,
     allFiles: List<FileRecordEntity>,
     sourceBadgeFor: (FileRecordEntity) -> String,
     onOpenRecord: (FileRecordEntity) -> Unit,
+    onUploadRecord: (FileRecordEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var showAllFiles by rememberSaveable { mutableStateOf(false) }
-    val displayed = if (showAllFiles) allFiles else documents
+    var selectedFilter by rememberSaveable { mutableStateOf(FileFilter.ALL) }
+
+    val displayed = remember(allFiles, selectedFilter) {
+        when (selectedFilter) {
+            FileFilter.ALL -> allFiles
+            FileFilter.DOCS -> allFiles.filter { it.category == MediaCategory.DOCUMENT }
+            FileFilter.PDF -> allFiles.filter { it.fileName.endsWith(".pdf", ignoreCase = true) }
+            FileFilter.PPT -> allFiles.filter {
+                val ext = it.fileName.substringAfterLast('.', "").lowercase()
+                ext in setOf("ppt", "pptx", "odp")
+            }
+            FileFilter.VIDEO -> allFiles.filter { it.category == MediaCategory.VIDEO }
+            FileFilter.AUDIO -> allFiles.filter { it.category == MediaCategory.AUDIO }
+            FileFilter.OTHER -> allFiles.filter {
+                val ext = it.fileName.substringAfterLast('.', "").lowercase()
+                it.category == MediaCategory.DOCUMENT && ext !in setOf("pdf", "ppt", "pptx", "odp")
+            }
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(
-                selected = !showAllFiles,
-                onClick = { showAllFiles = false },
-                label = { Text("Documents (${documents.size})") },
-            )
-            FilterChip(
-                selected = showAllFiles,
-                onClick = { showAllFiles = true },
-                label = { Text("All Files (${allFiles.size})") },
-            )
+            items(FileFilter.entries) { filter ->
+                FilterChip(
+                    selected = selectedFilter == filter,
+                    onClick = { selectedFilter = filter },
+                    label = { Text(filter.label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = Color(0xB8141812),
+                        labelColor = Color(0xFFF8F6EF),
+                    ),
+                )
+            }
         }
 
         LazyColumn(
@@ -444,11 +622,7 @@ private fun DocumentsAndFilesTab(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                     ) {
                         Text(
-                            text = if (showAllFiles) {
-                                "No files indexed yet. Tap Scan above after granting media access."
-                            } else {
-                                "No documents detected yet (PDFs, Word/Excel, ZIPs, WhatsApp Documents)."
-                            },
+                            text = "No matching files found yet. Tap Allow on the All Files Access banner above, then tap Scan — or use + Pick File.",
                             modifier = Modifier.padding(16.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -457,6 +631,9 @@ private fun DocumentsAndFilesTab(
                 }
             } else {
                 items(displayed, key = { it.id }) { item ->
+                    val ext = item.fileName.substringAfterLast('.', "").uppercase().take(4).ifBlank {
+                        item.category.name.take(4)
+                    }
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -470,7 +647,7 @@ private fun DocumentsAndFilesTab(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(44.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(
                                         when (item.category) {
@@ -480,16 +657,25 @@ private fun DocumentsAndFilesTab(
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = when (item.category) {
-                                        MediaCategory.IMAGE -> Icons.Rounded.Image
-                                        MediaCategory.VIDEO -> Icons.Rounded.VideoFile
-                                        MediaCategory.AUDIO -> Icons.Rounded.AudioFile
-                                        MediaCategory.DOCUMENT -> Icons.Rounded.Description
-                                    },
-                                    contentDescription = item.category.name,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        imageVector = when (item.category) {
+                                            MediaCategory.IMAGE -> Icons.Rounded.Image
+                                            MediaCategory.VIDEO -> Icons.Rounded.VideoFile
+                                            MediaCategory.AUDIO -> Icons.Rounded.AudioFile
+                                            MediaCategory.DOCUMENT -> Icons.Rounded.Description
+                                        },
+                                        contentDescription = item.category.name,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = ext,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    )
+                                }
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -499,9 +685,15 @@ private fun DocumentsAndFilesTab(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 val folder = item.bucketName ?: item.relativePath ?: "Device"
-                                val badge = sourceBadgeFor(item)
+                                val statusText = when (item.status) {
+                                    FileStatus.LOCAL_ONLY -> "On phone"
+                                    FileStatus.PENDING -> "Queued"
+                                    FileStatus.UPLOADING -> "Uploading"
+                                    FileStatus.FAILED -> "Retry"
+                                    FileStatus.UPLOADED -> sourceBadgeFor(item)
+                                }
                                 Text(
-                                    text = "${Formatter.formatFileSize(context, item.sizeBytes)} • $badge • $folder",
+                                    text = "${Formatter.formatFileSize(context, item.sizeBytes)} • $statusText • $folder",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -516,17 +708,48 @@ private fun DocumentsAndFilesTab(
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
-                            if (item.status == FileStatus.UPLOADED) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CloudDone,
-                                    contentDescription = "Backed up",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                            UploadStatusActionButton(
+                                status = item.status,
+                                onClick = { onUploadRecord(item) },
+                            )
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UploadStatusActionButton(
+    status: FileStatus,
+    onClick: () -> Unit,
+) {
+    when (status) {
+        FileStatus.UPLOADED -> {
+            Icon(
+                imageVector = Icons.Rounded.CloudDone,
+                contentDescription = "Backed up",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        FileStatus.PENDING, FileStatus.UPLOADING, FileStatus.FAILED -> {
+            IconButton(onClick = onClick) {
+                Icon(
+                    imageVector = Icons.Rounded.Schedule,
+                    contentDescription = "Queued — tap to change or remove",
+                    tint = MaterialTheme.colorScheme.secondary,
+                )
+            }
+        }
+        FileStatus.LOCAL_ONLY -> {
+            IconButton(onClick = onClick) {
+                Icon(
+                    imageVector = Icons.Rounded.CloudUpload,
+                    contentDescription = "Upload to Telegram or Google Drive",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }
@@ -537,6 +760,7 @@ private fun AudioLibraryTab(
     tracks: List<FileRecordEntity>,
     playback: AudioPlaybackState,
     onPlayTrack: (Int) -> Unit,
+    onUploadTrack: (FileRecordEntity) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
     onSkipNext: () -> Unit,
@@ -591,14 +815,22 @@ private fun AudioLibraryTab(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                val statusText = when (track.status) {
+                                    FileStatus.LOCAL_ONLY -> "On phone"
+                                    FileStatus.PENDING -> "Queued"
+                                    FileStatus.UPLOADING -> "Uploading"
+                                    FileStatus.FAILED -> "Retry"
+                                    FileStatus.UPLOADED -> "Backed up"
+                                }
                                 Text(
-                                    text = "${Formatter.formatFileSize(context, track.sizeBytes)} • ${track.bucketName ?: "Music"}",
+                                    text = "${Formatter.formatFileSize(context, track.sizeBytes)} • $statusText • ${track.bucketName ?: "Music"}",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
-                            if (track.status == FileStatus.UPLOADED) {
-                                Icon(Icons.Rounded.CloudDone, contentDescription = "Backed up", modifier = Modifier.size(18.dp))
-                            }
+                            UploadStatusActionButton(
+                                status = track.status,
+                                onClick = { onUploadTrack(track) },
+                            )
                         }
                     }
                 }

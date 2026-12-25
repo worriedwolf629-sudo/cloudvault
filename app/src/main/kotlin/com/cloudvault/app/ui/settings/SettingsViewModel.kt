@@ -97,6 +97,17 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { appPreferences.setAutoSnapshotEnabled(enabled) }
     }
 
+    fun setAutoQueueNewFiles(enabled: Boolean) {
+        viewModelScope.launch {
+            appPreferences.setAutoQueueNewFiles(enabled)
+            message.value = if (enabled) {
+                "New phone files will be auto-added to the upload queue."
+            } else {
+                "Auto-queue OFF — files stay in Gallery until you choose Telegram or Google Drive."
+            }
+        }
+    }
+
     fun setWifiOnly(enabled: Boolean) {
         viewModelScope.launch {
             appPreferences.setWifiOnly(enabled)

@@ -58,7 +58,7 @@ class QueueViewModel @Inject constructor(
         statusMsg,
     ) { records, accounts, queueEntries, settings, msg ->
         QueueUiState(
-            records = records,
+            records = records.filter { it.status != FileStatus.LOCAL_ONLY },
             accountsById = accounts.associateBy { it.id },
             queueEntriesByAssetId = queueEntries.associateBy { it.assetId },
             isPaused = settings.pauseAllUploads,
@@ -120,6 +120,15 @@ class QueueViewModel @Inject constructor(
     fun uploadNow() {
         viewModelScope.launch {
             uploadScheduler.enqueueUploads(ignorePause = true)
+        }
+    }
+
+    fun clearQueueToLocalOnly() {
+        viewModelScope.launch {
+            fileRecordDao.clearAllQueuedToLocalOnly()
+            syncQueueDao.clearAll()
+            uploadScheduler.cancelScheduledUploads()
+            statusMsg.value = "Queue cleared (all files remain safely in Gallery)."
         }
     }
 

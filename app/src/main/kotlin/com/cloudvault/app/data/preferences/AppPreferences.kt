@@ -40,6 +40,7 @@ data class UserSettings(
     val uploadScheduleMode: UploadScheduleMode = UploadScheduleMode.ALWAYS,
     val uploadWindowStartHour: Int = 23,
     val uploadWindowEndHour: Int = 6,
+    val autoQueueNewFiles: Boolean = false,
 )
 
 @Singleton
@@ -72,6 +73,7 @@ class AppPreferences @Inject constructor(
         val UPLOAD_SCHEDULE_MODE = stringPreferencesKey("upload_schedule_mode")
         val UPLOAD_WINDOW_START_HOUR = intPreferencesKey("upload_window_start_hour")
         val UPLOAD_WINDOW_END_HOUR = intPreferencesKey("upload_window_end_hour")
+        val AUTO_QUEUE_NEW_FILES = booleanPreferencesKey("auto_queue_new_files")
     }
 
     val settings: Flow<UserSettings> = dataStore.data.map { prefs ->
@@ -111,6 +113,7 @@ class AppPreferences @Inject constructor(
             uploadScheduleMode = scheduleMode,
             uploadWindowStartHour = (prefs[Keys.UPLOAD_WINDOW_START_HOUR] ?: 23).coerceIn(0, 23),
             uploadWindowEndHour = (prefs[Keys.UPLOAD_WINDOW_END_HOUR] ?: 6).coerceIn(0, 23),
+            autoQueueNewFiles = prefs[Keys.AUTO_QUEUE_NEW_FILES] ?: false,
         )
     }
 
@@ -193,6 +196,10 @@ class AppPreferences @Inject constructor(
             it[Keys.UPLOAD_WINDOW_START_HOUR] = ((startHour % 24) + 24) % 24
             it[Keys.UPLOAD_WINDOW_END_HOUR] = ((endHour % 24) + 24) % 24
         }
+    }
+
+    suspend fun setAutoQueueNewFiles(enabled: Boolean) {
+        dataStore.edit { it[Keys.AUTO_QUEUE_NEW_FILES] = enabled }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {

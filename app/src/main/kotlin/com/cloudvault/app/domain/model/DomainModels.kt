@@ -26,6 +26,7 @@ enum class PrimaryProvider {
 
 @Serializable
 enum class FileStatus {
+    LOCAL_ONLY,
     PENDING,
     UPLOADING,
     UPLOADED,

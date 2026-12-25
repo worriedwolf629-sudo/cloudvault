@@ -32,6 +32,7 @@ class MediaIndexer @Inject constructor(
         openStream: (DiscoveredMediaItem) -> InputStream?,
         extractMetadata: (DiscoveredMediaItem) -> ExtractedMediaMetadata = { ExtractedMediaMetadata() },
         syncQueueDao: SyncQueueDao? = null,
+        autoQueueNewFiles: Boolean = false,
     ): MediaScanSummary {
         folderRouteDao.insertAllIgnore(folderRouteResolver.defaultRoutes())
         val routes = folderRouteDao.getAll()
@@ -91,7 +92,7 @@ class MediaIndexer @Inject constructor(
                     sha256 = sha256,
                     dateAddedSeconds = item.dateAddedSeconds,
                     dateModifiedSeconds = item.dateModifiedSeconds,
-                    status = FileStatus.PENDING,
+                    status = if (autoQueueNewFiles) FileStatus.PENDING else FileStatus.LOCAL_ONLY,
                     targetAccountId = preferredAccountId,
                     width = meta.width,
                     height = meta.height,
@@ -103,15 +104,17 @@ class MediaIndexer @Inject constructor(
             )
             if (rowId > 0L) {
                 inserted++
-                syncQueueDao?.insertIgnore(
-                    SyncQueueEntity(
-                        assetId = rowId,
-                        targetProvider = matchedRoute?.preferredBackendType?.name ?: "AUTO",
-                        retryCount = 0,
-                        nextRetryAt = 0L,
-                        priority = 0,
-                    ),
-                )
+                if (autoQueueNewFiles) {
+                    syncQueueDao?.insertIgnore(
+                        SyncQueueEntity(
+                            assetId = rowId,
+                            targetProvider = matchedRoute?.preferredBackendType?.name ?: "AUTO",
+                            retryCount = 0,
+                            nextRetryAt = 0L,
+                            priority = 0,
+                        ),
+                    )
+                }
             } else {
                 duplicates++
             }

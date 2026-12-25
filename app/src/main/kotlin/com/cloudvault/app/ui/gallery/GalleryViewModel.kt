@@ -66,7 +66,7 @@ data class GalleryUiState(
 class GalleryViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val fileRecordDao: FileRecordDao,
-    backendAccountDao: BackendAccountDao,
+    private val backendAccountDao: BackendAccountDao,
     private val syncQueueDao: SyncQueueDao,
     private val uploadScheduler: UploadScheduler,
     private val backendRegistry: BackendRegistry,
@@ -244,6 +244,54 @@ class GalleryViewModel @Inject constructor(
         _fileActionMessage.value = null
     }
 
+    fun queueFileForDestination(record: FileRecordEntity, backendType: BackendType?) {
+        viewModelScope.launch {
+            val accounts = backendAccountDao.getAll()
+            val matchedAccount = backendType?.let { type ->
+                accounts.firstOrNull { it.backendType == type && it.isEnabled && it.isAuthenticated }
+            }
+            val providerLabel = when (backendType) {
+                BackendType.TELEGRAM -> "TELEGRAM"
+                BackendType.GOOGLE_DRIVE -> "GDRIVE_POOL"
+                BackendType.FAKE -> "FAKE"
+                null -> "AUTO"
+            }
+            fileRecordDao.enqueueForUpload(
+                id = record.id,
+                accountId = matchedAccount?.id,
+                primaryProvider = if (providerLabel == "AUTO") null else providerLabel,
+            )
+            syncQueueDao.upsert(
+                SyncQueueEntity(
+                    assetId = record.id,
+                    targetProvider = providerLabel,
+                    retryCount = 0,
+                    nextRetryAt = 0L,
+                    priority = 0,
+                ),
+            )
+            uploadScheduler.enqueueUploads(ignorePause = false)
+            val destLabel = when (backendType) {
+                BackendType.TELEGRAM -> "Telegram"
+                BackendType.GOOGLE_DRIVE -> "Google Drive"
+                else -> "Auto Router"
+            }
+            _fileActionMessage.value = if (backendType != null && matchedAccount == null) {
+                "Queued ${record.fileName} for $destLabel. Connect $destLabel in Dashboard -> Accounts to start."
+            } else {
+                "Queued ${record.fileName} for $destLabel!"
+            }
+        }
+    }
+
+    fun removeFromQueue(record: FileRecordEntity) {
+        viewModelScope.launch {
+            fileRecordDao.removeFromQueue(record.id)
+            syncQueueDao.deleteByAssetId(record.id)
+            _fileActionMessage.value = "Removed ${record.fileName} from queue (kept on phone)."
+        }
+    }
+
     fun scanNow() {
         mediaStoreObserverManager.triggerImmediateScan()
         _fileActionMessage.value = "Scanning phone folders for new photos, videos & files..."
@@ -314,19 +362,10 @@ class GalleryViewModel @Inject constructor(
                                 sha256 = sha256,
                                 dateAddedSeconds = nowSec,
                                 dateModifiedSeconds = nowSec,
-                                status = FileStatus.PENDING,
+                                status = FileStatus.LOCAL_ONLY,
                             ),
                         )
                         if (rowId > 0L) {
-                            syncQueueDao.insertIgnore(
-                                SyncQueueEntity(
-                                    assetId = rowId,
-                                    targetProvider = "AUTO",
-                                    retryCount = 0,
-                                    nextRetryAt = 0L,
-                                    priority = 0,
-                                ),
-                            )
                             added++
                         } else {
                             finalFile.delete()
@@ -335,13 +374,10 @@ class GalleryViewModel @Inject constructor(
                     }
                     if (ok.isFailure) failed++
                 }
-                if (added > 0) {
-                    uploadScheduler.enqueueUploads(ignorePause = false)
-                }
             }
 
             _fileActionMessage.value = buildString {
-                if (added > 0) append("Added $added file(s) to upload queue!")
+                if (added > 0) append("Added $added file(s) to Gallery! Tap Upload on any file to choose Telegram or Google Drive.")
                 if (duplicates > 0) append("${if (isNotEmpty()) " • " else ""}$duplicates duplicate skipped")
                 if (failed > 0) append("${if (isNotEmpty()) " • " else ""}$failed failed to read")
                 if (isEmpty()) append("No new files added.")

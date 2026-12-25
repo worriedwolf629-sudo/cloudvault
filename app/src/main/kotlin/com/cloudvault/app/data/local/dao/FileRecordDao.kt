@@ -108,6 +108,20 @@ interface FileRecordDao {
     @Query("UPDATE file_records SET status = 'PENDING', lastError = NULL, updatedAtMillis = :updatedAt WHERE id = :id")
     suspend fun resetToPending(id: Long, updatedAt: Long = System.currentTimeMillis())
 
+    @Query("UPDATE file_records SET status = 'PENDING', targetAccountId = :accountId, primaryProvider = :primaryProvider, lastError = NULL, updatedAtMillis = :updatedAt WHERE id = :id")
+    suspend fun enqueueForUpload(
+        id: Long,
+        accountId: Long?,
+        primaryProvider: String?,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
+
+    @Query("UPDATE file_records SET status = 'LOCAL_ONLY', lastError = NULL, updatedAtMillis = :updatedAt WHERE id = :id AND status IN ('PENDING', 'FAILED')")
+    suspend fun removeFromQueue(id: Long, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE file_records SET status = 'LOCAL_ONLY', lastError = NULL, updatedAtMillis = :updatedAt WHERE status IN ('PENDING', 'FAILED')")
+    suspend fun clearAllQueuedToLocalOnly(updatedAt: Long = System.currentTimeMillis())
+
     @Query("UPDATE file_records SET localDeleted = 1, updatedAtMillis = :updatedAt WHERE id = :id")
     suspend fun markLocalDeleted(id: Long, updatedAt: Long = System.currentTimeMillis())
 

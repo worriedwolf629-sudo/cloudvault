@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +48,7 @@ import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.domain.model.ByteRange
+import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.MediaCategory
 import com.cloudvault.app.playback.CloudRangeDataSource
 import java.io.InputStream
@@ -68,6 +71,7 @@ sealed interface ViewerState {
 fun MediaViewerDialog(
     state: ViewerState,
     onDismiss: () -> Unit,
+    onChooseDestination: (FileRecordEntity) -> Unit = {},
 ) {
     if (state is ViewerState.Closed) return
 
@@ -143,6 +147,23 @@ fun MediaViewerDialog(
                                     Text(resText, color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
+                        }
+                    }
+                    if (state is ViewerState.Open && state.record.status != FileStatus.UPLOADED) {
+                        OutlinedButton(
+                            onClick = { onChooseDestination(state.record) },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudUpload,
+                                contentDescription = "Upload",
+                                tint = Color(0xFF2CE3F5),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (state.record.status == FileStatus.PENDING || state.record.status == FileStatus.FAILED) " Queued" else " Upload",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
                         }
                     }
                 }

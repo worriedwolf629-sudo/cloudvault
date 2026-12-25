@@ -241,6 +241,9 @@ fun DashboardScreen(
                             OutlinedButton(onClick = { viewModel.uploadNow() }) {
                                 Text("Upload Now")
                             }
+                            OutlinedButton(onClick = { viewModel.clearQueueToLocalOnly() }) {
+                                Text("Clear Queue")
+                            }
                         }
                         OutlinedButton(
                             onClick = { viewModel.startFreeUpSpaceVerification() },

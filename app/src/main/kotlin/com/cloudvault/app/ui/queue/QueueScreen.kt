@@ -105,6 +105,11 @@ fun QueueScreen(
                                 Text("Retry Failed (${state.failedCount})")
                             }
                         }
+                        if (state.pendingCount + state.failedCount > 0) {
+                            OutlinedButton(onClick = { viewModel.clearQueueToLocalOnly() }) {
+                                Text("Clear Queue")
+                            }
+                        }
                     }
                     state.statusMessage?.let { msg ->
                         Text(
@@ -120,7 +125,7 @@ fun QueueScreen(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Queue is empty. New photos, videos, audio, documents and WhatsApp media will appear here.",
+                        text = "Queue is empty. Browse your photos, videos, music, PDFs, and documents in Gallery and tap Upload on the ones you want to back up.",
                         modifier = Modifier.padding(16.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )
