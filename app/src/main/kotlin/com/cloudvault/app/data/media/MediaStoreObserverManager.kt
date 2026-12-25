@@ -50,10 +50,15 @@ class MediaStoreObserverManager @Inject constructor(
             }
         }
 
-        val periodic = PeriodicWorkRequestBuilder<MediaScanWorker>(15, TimeUnit.MINUTES).build()
+        val periodicConstraints = Constraints.Builder()
+            .setRequiresBatteryNotLow(true)
+            .build()
+        val periodic = PeriodicWorkRequestBuilder<MediaScanWorker>(60, TimeUnit.MINUTES)
+            .setConstraints(periodicConstraints)
+            .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             MediaScanWorker.PERIODIC_WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             periodic,
         )
 

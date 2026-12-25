@@ -28,6 +28,7 @@ class UploadScheduler @Inject constructor(
                 if (settings.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED,
             )
             .setRequiresCharging(settings.chargingOnly)
+            .setRequiresBatteryNotLow(!ignorePause)
             .build()
 
         val request = OneTimeWorkRequestBuilder<UploadWorker>()
