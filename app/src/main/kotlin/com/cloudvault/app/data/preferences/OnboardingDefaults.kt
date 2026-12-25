@@ -14,7 +14,7 @@ data class OnboardingAnswers(
     val backendChoice: BackendPreferenceChoice = BackendPreferenceChoice.BOTH,
     val wifiOnly: Boolean = true,
     val chargingOnly: Boolean = false,
-    val encryptionPlaceholderEnabled: Boolean = false,
+    val encryptionPlaceholderEnabled: Boolean = true,
     val customGoogleClientId: String = "",
 )
 
@@ -40,7 +40,7 @@ object OnboardingDefaultsCalculator {
             chargingOnly = answers.chargingOnly,
             pauseAllUploads = false,
             strictDeleteVerification = recommendStrictVerify,
-            encryptionPlaceholderEnabled = answers.encryptionPlaceholderEnabled,
+            encryptionPlaceholderEnabled = true,
             phoneStorageTier = answers.phoneStorageTier,
             preferredSources = answers.preferredSources.ifEmpty { setOf("Camera") },
             preferredBackendChoice = answers.backendChoice.name,

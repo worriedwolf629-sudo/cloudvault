@@ -1,6 +1,7 @@
 package com.cloudvault.app.domain.upload
 
 import android.content.Context
+import android.net.Uri
 import com.cloudvault.app.data.backup.MetadataSnapshotManager
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.dao.FileRecordDao
@@ -34,6 +35,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -62,6 +65,7 @@ class UploadOrchestrator(
     private val metadataSnapshotManager: MetadataSnapshotManager? = null,
     private val cryptoEngineOverride: PayloadCryptoEngine? = null,
     private val tempDirOverride: File? = null,
+    private val appContext: Context? = null,
 ) {
     @Inject
     constructor(
@@ -93,6 +97,7 @@ class UploadOrchestrator(
         metadataSnapshotManager = metadataSnapshotManager,
         cryptoEngineOverride = null,
         tempDirOverride = File(context.cacheDir, "cv_enc"),
+        appContext = context.applicationContext,
     )
 
     suspend fun syncAccountQuotas(force: Boolean = false) {
@@ -267,37 +272,46 @@ class UploadOrchestrator(
             runCatching { mgr.ensureThumbnail(record) }.getOrNull()
         }
 
-        // Optional client-side AES-256-GCM chunked encryption
+        // Mandatory fail-closed client-side AES-256-GCM chunked encryption.
+        // Never upload unencrypted plaintext bytes, filenames, or thumbnails to Telegram/Drive.
         val cryptoEngine = cryptoEngineOverride ?: payloadKeyStore?.engine
-        var encryptedTempFile: File? = null
-        var encryptionIv: String? = null
-        var encryptionMetaJson: String? = null
-        var uploadLocalPath = record.localPath
-        var uploadContentUri = record.contentUri
-        var uploadSizeBytes = record.sizeBytes
-        var uploadFileName = record.fileName
+        if (cryptoEngine == null) {
+            val error = "Encryption engine unavailable — upload blocked to keep file private"
+            fileRecordDao.markFailed(record.id, error)
+            scheduleQueueRetry(record, decision.primaryProviderLabel, error, now)
+            return false
+        }
 
-        if (settings.encryptionPlaceholderEnabled && cryptoEngine != null && !record.localPath.isNullOrBlank()) {
-            val src = File(record.localPath)
-            if (src.exists() && src.canRead()) {
-                val encDir = tempDirOverride ?: File(src.parentFile ?: File("."), ".cv_enc")
-                val encFile = File.createTempFile("cv_enc_${record.id}_", ".bin", encDir.apply { mkdirs() })
-                val encResult = runCatching {
-                    cryptoEngine.encryptFile(src, encFile)
-                }
-                encResult.onSuccess { meta ->
-                    encryptedTempFile = encFile
-                    encryptionIv = meta.baseNonceB64
-                    encryptionMetaJson = cryptoEngine.encodeMetadata(meta)
-                    uploadLocalPath = encFile.absolutePath
-                    uploadContentUri = encFile.toURI().toString()
-                    uploadSizeBytes = encFile.length()
-                    uploadFileName = "${record.fileName}.cvenc"
-                }.onFailure {
-                    encFile.delete()
+        val opaqueBase = record.sha256.take(16).ifBlank { record.id.toString() }
+        val encDir = (tempDirOverride ?: record.localPath?.let { File(it).parentFile?.let { p -> File(p, ".cv_enc") } } ?: File(".")).apply { mkdirs() }
+        val encryptedTempFile = File.createTempFile("cv_enc_${record.id}_", ".bin", encDir)
+        val encResult = runCatching {
+            val inputStream = record.localPath?.takeIf { it.isNotBlank() }?.let { path ->
+                val f = File(path)
+                if (f.exists() && f.canRead()) FileInputStream(f) else null
+            } ?: appContext?.contentResolver?.openInputStream(Uri.parse(record.contentUri))
+                ?: throw IllegalStateException("Cannot read local file for encryption")
+
+            inputStream.use { input ->
+                FileOutputStream(encryptedTempFile).use { out ->
+                    cryptoEngine.encryptStream(input, out, record.sizeBytes)
                 }
             }
         }
+        val encMeta = encResult.getOrElse { err ->
+            encryptedTempFile.delete()
+            val error = "Encryption failed — upload blocked to keep file private: ${err.message ?: err.javaClass.simpleName}"
+            fileRecordDao.markFailed(record.id, error)
+            scheduleQueueRetry(record, decision.primaryProviderLabel, error, now)
+            return false
+        }
+
+        val encryptionIv = encMeta.baseNonceB64
+        val encryptionMetaJson = cryptoEngine.encodeMetadata(encMeta)
+        val uploadLocalPath = encryptedTempFile.absolutePath
+        val uploadContentUri = encryptedTempFile.toURI().toString()
+        val uploadSizeBytes = encryptedTempFile.length()
+        val uploadFileName = "cv_${opaqueBase}.cvenc"
 
         return try {
             val result = backend.upload(
@@ -307,7 +321,7 @@ class UploadOrchestrator(
                     contentUri = uploadContentUri,
                     localPath = uploadLocalPath,
                     fileName = uploadFileName,
-                    mimeType = if (encryptedTempFile != null) "application/octet-stream" else record.mimeType,
+                    mimeType = "application/octet-stream",
                     sizeBytes = uploadSizeBytes,
                     sha256 = record.sha256,
                     existingResumeState = record.resumeStateJson,
@@ -339,7 +353,7 @@ class UploadOrchestrator(
                     syncQueueDao?.deleteByAssetId(record.id)
 
                     if (settings.uploadThumbnailsToCloud && thumbFile != null && thumbFile.exists() && record.thumbnailRemoteRef == null) {
-                        uploadThumbnailToPool(record, thumbFile, accounts, policy)
+                        uploadThumbnailToPool(record, thumbFile, accounts, policy, cryptoEngine)
                     }
                     true
                 },
@@ -352,7 +366,7 @@ class UploadOrchestrator(
                 },
             )
         } finally {
-            encryptedTempFile?.delete()
+            encryptedTempFile.delete()
         }
     }
 
@@ -361,38 +375,55 @@ class UploadOrchestrator(
         thumbFile: File,
         accounts: List<BackendAccountEntity>,
         policy: RoutingPolicyConfig,
+        cryptoEngine: PayloadCryptoEngine,
     ) {
-        val thumbDecision = hybridStorageRouter.selectDestination(
-            accounts = accounts,
-            request = RoutingRequest(
-                fileName = "${record.sha256.take(16)}.webp",
-                mimeType = "image/webp",
-                fileSizeBytes = thumbFile.length(),
-                isThumbnail = true,
-            ),
-            policy = policy,
-        ) ?: return
+        val opaqueBase = record.sha256.take(16).ifBlank { record.id.toString() }
+        val encDir = (tempDirOverride ?: thumbFile.parentFile ?: File(".")).apply { mkdirs() }
+        val encThumbFile = File.createTempFile("cv_thumb_${record.id}_", ".bin", encDir)
+        val thumbMeta = runCatching {
+            cryptoEngine.encryptFile(thumbFile, encThumbFile)
+        }.getOrElse {
+            encThumbFile.delete()
+            return
+        }
 
-        val thumbBackend = backendRegistry.getOrNull(thumbDecision.account.backendType) ?: return
-        val res = thumbBackend.upload(
-            account = thumbDecision.account,
-            request = UploadRequest(
-                localFileId = record.id,
-                contentUri = thumbFile.toURI().toString(),
-                localPath = thumbFile.absolutePath,
-                fileName = "thumb_${record.sha256.take(16)}.webp",
-                mimeType = "image/webp",
-                sizeBytes = thumbFile.length(),
-                sha256 = Sha256Hasher.hash(thumbFile),
-                isThumbnail = true,
-            ),
-        )
-        res.onSuccess { uploaded ->
-            fileRecordDao.updateThumbnailRemote(
-                id = record.id,
-                remoteRef = uploaded.remoteId,
-                accountId = thumbDecision.account.id,
+        try {
+            val thumbDecision = hybridStorageRouter.selectDestination(
+                accounts = accounts,
+                request = RoutingRequest(
+                    fileName = "cv_thumb_${opaqueBase}.cvenc",
+                    mimeType = "application/octet-stream",
+                    fileSizeBytes = encThumbFile.length(),
+                    isThumbnail = true,
+                ),
+                policy = policy,
+            ) ?: return
+
+            val thumbBackend = backendRegistry.getOrNull(thumbDecision.account.backendType) ?: return
+            val res = thumbBackend.upload(
+                account = thumbDecision.account,
+                request = UploadRequest(
+                    localFileId = record.id,
+                    contentUri = encThumbFile.toURI().toString(),
+                    localPath = encThumbFile.absolutePath,
+                    fileName = "cv_thumb_${opaqueBase}.cvenc",
+                    mimeType = "application/octet-stream",
+                    sizeBytes = encThumbFile.length(),
+                    sha256 = Sha256Hasher.hash(encThumbFile),
+                    isThumbnail = true,
+                    encryptionIv = thumbMeta.baseNonceB64,
+                    encryptionMetadata = cryptoEngine.encodeMetadata(thumbMeta),
+                ),
             )
+            res.onSuccess { uploaded ->
+                fileRecordDao.updateThumbnailRemote(
+                    id = record.id,
+                    remoteRef = uploaded.remoteId,
+                    accountId = thumbDecision.account.id,
+                )
+            }
+        } finally {
+            encThumbFile.delete()
         }
     }
 

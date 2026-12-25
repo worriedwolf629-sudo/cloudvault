@@ -1,5 +1,11 @@
 package com.cloudvault.app.ui.settings
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -12,15 +18,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +70,9 @@ fun SettingsScreen(
     }
     var clientSecretInput by remember { mutableStateOf("") }
     var passphraseInput by remember { mutableStateOf("") }
+    var recoveryKeyInput by remember { mutableStateOf("") }
+    var showImportKeyConfirm by remember { mutableStateOf(false) }
+    var showPassphraseConfirm by remember { mutableStateOf(false) }
     var thresholdInput by remember(settings.tieredThresholdMb) {
         mutableStateOf(settings.tieredThresholdMb.toString())
     }
@@ -77,6 +92,50 @@ fun SettingsScreen(
 
     if (showTelegramDialog) {
         TelegramSetupDialog(onDismiss = { showTelegramDialog = false })
+    }
+
+    if (showImportKeyConfirm) {
+        AlertDialog(
+            onDismissRequest = { showImportKeyConfirm = false },
+            title = { Text("Replace Encryption Key?") },
+            text = {
+                Text("Importing this Recovery Key replaces the key currently on your phone. Only do this to restore backups created with that key.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.importRecoveryKey(recoveryKeyInput)
+                        recoveryKeyInput = ""
+                        showImportKeyConfirm = false
+                    },
+                ) { Text("Replace Key") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportKeyConfirm = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showPassphraseConfirm) {
+        AlertDialog(
+            onDismissRequest = { showPassphraseConfirm = false },
+            title = { Text("Replace Key From Passphrase?") },
+            text = {
+                Text("This generates a new encryption key from your passphrase and replaces the current key. Any older files encrypted with the previous key will need the old Recovery Key to unlock.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.setEncryptionPassphrase(passphraseInput)
+                        passphraseInput = ""
+                        showPassphraseConfirm = false
+                    },
+                ) { Text("Replace Key") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPassphraseConfirm = false }) { Text("Cancel") }
+            },
+        )
     }
 
     LazyColumn(
@@ -273,32 +332,129 @@ fun SettingsScreen(
                         checked = settings.strictDeleteVerification,
                         onCheckedChange = viewModel::setStrictDeleteVerification,
                     )
-                    RuleSwitchRow(
-                        label = "AES-256-GCM zero-knowledge encryption",
-                        checked = settings.encryptionPlaceholderEnabled,
-                        onCheckedChange = viewModel::setEncryptionEnabled,
-                    )
-                    Row(
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OutlinedTextField(
-                            value = passphraseInput,
-                            onValueChange = { passphraseInput = it },
-                            label = { Text("Optional Encryption Passphrase") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.setEncryptionPassphrase(passphraseInput)
-                                passphraseInput = ""
-                            },
-                            enabled = passphraseInput.length >= 6,
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("Derive")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Lock, contentDescription = null)
+                                    Text(
+                                        text = "Privacy Encryption",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    shape = MaterialTheme.shapes.small,
+                                ) {
+                                    Text(
+                                        text = "ALWAYS ON",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Every file, filename, and thumbnail is encrypted (AES-256-GCM) on your phone before upload. Telegram and Google Drive only receive scrambled data.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "Save your Recovery Key somewhere safe. Without it, even you cannot unlock cloud backups after a phone reset or reinstall.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            val revealedKey = state.recoveryKeyB64
+                            if (revealedKey != null) {
+                                OutlinedTextField(
+                                    value = revealedKey,
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("Your Recovery Key") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            val clip = ClipData.newPlainText("CloudVault Recovery Key", revealedKey)
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                clip.description.extras = PersistableBundle().apply {
+                                                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                                }
+                                            }
+                                            cm.setPrimaryClip(clip)
+                                        },
+                                    ) {
+                                        Text("Copy Key")
+                                    }
+                                    OutlinedButton(onClick = { viewModel.hideRecoveryKey() }) {
+                                        Text("Hide")
+                                    }
+                                }
+                            } else {
+                                OutlinedButton(onClick = { viewModel.revealRecoveryKey() }) {
+                                    Text("Show / Back Up Recovery Key")
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = recoveryKeyInput,
+                                    onValueChange = { recoveryKeyInput = it },
+                                    label = { Text("Restore Recovery Key") },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedButton(
+                                    onClick = { showImportKeyConfirm = true },
+                                    enabled = recoveryKeyInput.trim().length >= 20,
+                                ) {
+                                    Text("Import")
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = passphraseInput,
+                                    onValueChange = { passphraseInput = it },
+                                    label = { Text("Optional Passphrase Key") },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedButton(
+                                    onClick = { showPassphraseConfirm = true },
+                                    enabled = passphraseInput.length >= 6,
+                                ) {
+                                    Text("Set")
+                                }
+                            }
                         }
                     }
                     Row(

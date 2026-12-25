@@ -70,5 +70,15 @@ class AppPreferencesTest {
         prefs.skipOnboarding()
         assertTrue(prefs.settings.first().onboardingCompleted)
     }
+
+    @Test
+    fun encryption_isAlwaysOnEvenIfFalseIsRequested() = runTest {
+        val dsScope = TestScope(UnconfinedTestDispatcher(testScheduler))
+        val prefs = createPrefs(dsScope)
+
+        assertTrue(prefs.settings.first().encryptionPlaceholderEnabled)
+        prefs.setEncryptionPlaceholderEnabled(false)
+        assertTrue(prefs.settings.first().encryptionPlaceholderEnabled)
+    }
 }
 

@@ -29,6 +29,7 @@ data class SettingsUiState(
     val userSettings: UserSettings = UserSettings(),
     val folderRoutes: List<FolderRouteEntity> = emptyList(),
     val statusMessage: String? = null,
+    val recoveryKeyB64: String? = null,
 )
 
 @HiltViewModel
@@ -44,10 +45,13 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val message = MutableStateFlow<String?>(null)
+    private val recoveryKey = MutableStateFlow<String?>(null)
 
     init {
         viewModelScope.launch {
             folderRouteDao.insertAllIgnore(folderRouteResolver.defaultRoutes())
+            appPreferences.setEncryptionPlaceholderEnabled(true)
+            payloadKeyStore.getOrCreateDek()
         }
     }
 
@@ -55,11 +59,13 @@ class SettingsViewModel @Inject constructor(
         appPreferences.settings,
         folderRouteDao.observeAll(),
         message,
-    ) { settings, routes, msg ->
+        recoveryKey,
+    ) { settings, routes, msg, recKey ->
         SettingsUiState(
             userSettings = settings,
             folderRoutes = routes,
             statusMessage = msg,
+            recoveryKeyB64 = recKey,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -152,10 +158,31 @@ class SettingsViewModel @Inject constructor(
 
     fun setEncryptionEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            appPreferences.setEncryptionPlaceholderEnabled(enabled)
-            if (enabled) {
-                payloadKeyStore.getOrCreateDek()
-                message.value = "AES-256-GCM encryption enabled for new uploads."
+            appPreferences.setEncryptionPlaceholderEnabled(true)
+            payloadKeyStore.getOrCreateDek()
+            message.value = "Encryption is always on — Telegram and Drive cannot read your files."
+        }
+    }
+
+    fun revealRecoveryKey() {
+        viewModelScope.launch {
+            recoveryKey.value = payloadKeyStore.exportDekBase64()
+        }
+    }
+
+    fun hideRecoveryKey() {
+        recoveryKey.value = null
+    }
+
+    fun importRecoveryKey(b64: String) {
+        viewModelScope.launch {
+            runCatching {
+                payloadKeyStore.importDekBase64(b64)
+            }.onSuccess {
+                recoveryKey.value = null
+                message.value = "Recovery key restored and saved in Android Keystore."
+            }.onFailure { err ->
+                message.value = "Invalid recovery key: ${err.message}"
             }
         }
     }
@@ -165,7 +192,8 @@ class SettingsViewModel @Inject constructor(
             runCatching {
                 payloadKeyStore.deriveAndSaveFromPassphrase(passphrase)
             }.onSuccess {
-                message.value = "Encryption key derived via PBKDF2 and stored in Android Keystore."
+                recoveryKey.value = null
+                message.value = "Encryption key updated from passphrase and stored in Android Keystore."
             }.onFailure { err ->
                 message.value = err.message
             }

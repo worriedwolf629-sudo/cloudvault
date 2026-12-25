@@ -85,6 +85,7 @@ class UploadOrchestratorTest {
             ),
         )
         val routeDao = TestFolderRouteDao()
+        val cryptoEngine = PayloadCryptoEngine { ByteArray(32) { (it + 1).toByte() } }
         val orchestrator = UploadOrchestrator(
             fileRecordDao = fileDao,
             backendAccountDao = accountDao,
@@ -93,6 +94,8 @@ class UploadOrchestratorTest {
             storageRouter = StorageRouter(),
             folderRouteResolver = FolderRouteResolver(),
             appPreferences = prefs,
+            cryptoEngineOverride = cryptoEngine,
+            tempDirOverride = tempFolder.newFolder("enc_tmp_retry"),
         )
 
         // First attempt fails
@@ -104,7 +107,7 @@ class UploadOrchestratorTest {
         assertEquals(FileStatus.FAILED, fileDao.getById(10L)?.status)
         assertEquals(1, fileDao.getById(10L)?.retryCount)
 
-        // Second attempt retries FAILED record and succeeds
+        // Second attempt retries FAILED record and succeeds (encrypted)
         val okSummary = orchestrator.processPendingUploads()
         assertEquals(1, okSummary.attempted)
         assertEquals(1, okSummary.succeeded)
@@ -113,8 +116,70 @@ class UploadOrchestratorTest {
         val uploadedRecord = fileDao.getById(10L)!!
         assertEquals(FileStatus.UPLOADED, uploadedRecord.status)
         assertNotNull(uploadedRecord.remoteId)
-        assertEquals(256L, uploadedRecord.remoteSizeBytes)
-        assertEquals(256L, accountDao.getById(1L)?.appUsedBytes)
+        assertNotNull(uploadedRecord.encryptionMetadata)
+        assertTrue(uploadedRecord.remoteSizeBytes!! > 256L)
+        assertEquals(uploadedRecord.remoteSizeBytes, accountDao.getById(1L)?.appUsedBytes)
+    }
+
+    @Test
+    fun missingEncryptionEngine_blocksPlaintextUpload() = runTest {
+        val dsScope = TestScope(UnconfinedTestDispatcher(testScheduler))
+        val prefs = AppPreferences(
+            PreferenceDataStoreFactory.create(
+                scope = dsScope,
+                produceFile = { tempFolder.newFile("no_engine_prefs.preferences_pb") },
+            ),
+        )
+        // Even if caller attempts to disable encryption, uploads stay fail-closed
+        prefs.setEncryptionPlaceholderEnabled(false)
+        val fakeBackend = FakeStorageBackend()
+        val file = tempFolder.newFile("private_passport.jpg").apply { writeBytes("top-secret".toByteArray()) }
+        val fileDao = TestFileRecordDao(
+            listOf(
+                FileRecordEntity(
+                    id = 30L,
+                    contentUri = file.toURI().toString(),
+                    localPath = file.absolutePath,
+                    fileName = "private_passport.jpg",
+                    mimeType = "image/jpeg",
+                    category = MediaCategory.IMAGE,
+                    sizeBytes = file.length(),
+                    sha256 = "sha-passport-1234",
+                    dateAddedSeconds = 300L,
+                    dateModifiedSeconds = 300L,
+                    status = FileStatus.PENDING,
+                ),
+            ),
+        )
+        val accountDao = TestBackendAccountDao(
+            listOf(
+                BackendAccountEntity(
+                    id = 1L,
+                    backendType = BackendType.FAKE,
+                    displayName = "Fake Store",
+                    accountIdentifier = "fake-1",
+                    priority = 0,
+                    isEnabled = true,
+                    isAuthenticated = true,
+                    totalBytes = 100_000L,
+                ),
+            ),
+        )
+        val orchestrator = UploadOrchestrator(
+            fileRecordDao = fileDao,
+            backendAccountDao = accountDao,
+            folderRouteDao = TestFolderRouteDao(),
+            backendRegistry = BackendRegistry(mapOf(BackendType.FAKE to fakeBackend)),
+            storageRouter = StorageRouter(),
+            folderRouteResolver = FolderRouteResolver(),
+            appPreferences = prefs,
+        )
+
+        val summary = orchestrator.processPendingUploads()
+        assertEquals(1, summary.failed)
+        assertEquals(0, summary.succeeded)
+        assertEquals(FileStatus.FAILED, fileDao.getById(30L)?.status)
+        assertEquals(0L, accountDao.getById(1L)?.appUsedBytes)
     }
 
     @Test
@@ -229,10 +294,12 @@ class UploadOrchestratorTest {
         assertNotNull(uploaded.encryptionIv)
         assertTrue(uploaded.remoteSizeBytes!! > plainBytes.size.toLong())
 
-        // Downloaded ciphertext decrypts cleanly back to original bytes
+        // Downloaded ciphertext is opaque & decrypts cleanly back to original bytes
         val downloadedEnc = tempFolder.newFile("dl.enc")
         val decrypted = tempFolder.newFile("dl.jpg")
         fakeBackend.download(accountDao.getById(1L)!!, uploaded.remoteId!!, uploaded.remoteMetadata, downloadedEnc).getOrThrow()
+        assertTrue(!String(downloadedEnc.readBytes()).contains("secret-cloud-photo-payload"))
+        assertTrue(uploaded.remoteId.contains("cv_sha-secret.cvenc") || !(uploaded.remoteMetadata ?: "").contains("secret.jpg"))
         cryptoEngine.decryptFile(downloadedEnc, decrypted, uploaded.encryptionMetadata!!)
         assertEquals(String(plainBytes), String(decrypted.readBytes()))
     }

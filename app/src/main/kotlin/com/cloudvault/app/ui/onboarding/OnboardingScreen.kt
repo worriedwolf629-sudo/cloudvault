@@ -609,16 +609,15 @@ private fun RulesAndPrivacyStep(
                 ) {
                     Icon(Icons.Rounded.Lock, contentDescription = null)
                     Text(
-                        text = "Client-Side Encryption (Preview Placeholder)",
+                        text = "Always-On Encryption (AES-256-GCM)",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                RuleToggle(
-                    title = "Prefer zero-knowledge encryption",
-                    subtitle = "Saves your preference now. End-to-end file encryption before upload is planned for a future update.",
-                    checked = answers.encryptionPlaceholderEnabled,
-                    onCheckedChange = onEncryptionChanged,
+                Text(
+                    text = "Always ON — every file, filename, and thumbnail is locked on your phone before upload. Telegram and Google Drive cannot read your files. Back up your Recovery Key in Settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

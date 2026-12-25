@@ -8,6 +8,7 @@ import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.data.local.entity.FolderRouteEntity
 import com.cloudvault.app.data.preferences.AppPreferences
+import com.cloudvault.app.data.security.PayloadCryptoEngine
 import com.cloudvault.app.domain.backend.BackendRegistry
 import com.cloudvault.app.domain.backend.FakeStorageBackend
 import com.cloudvault.app.domain.model.AccountStatus
@@ -125,6 +126,8 @@ class DriveQuotaRoutingTest {
             storageRouter = StorageRouter(),
             folderRouteResolver = FolderRouteResolver(),
             appPreferences = prefs,
+            cryptoEngineOverride = PayloadCryptoEngine { ByteArray(32) { (it + 5).toByte() } },
+            tempDirOverride = tempFolder.newFolder("cap_enc_tmp"),
         )
 
         val summary = orchestrator.processPendingUploads()

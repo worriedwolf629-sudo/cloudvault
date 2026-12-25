@@ -21,7 +21,7 @@ data class UserSettings(
     val chargingOnly: Boolean = false,
     val pauseAllUploads: Boolean = false,
     val strictDeleteVerification: Boolean = false,
-    val encryptionPlaceholderEnabled: Boolean = false,
+    val encryptionPlaceholderEnabled: Boolean = true,
     val phoneStorageTier: String = "128 GB",
     val preferredSources: Set<String> = setOf("Camera", "WhatsApp"),
     val preferredBackendChoice: String = BackendPreferenceChoice.BOTH.name,
@@ -91,7 +91,7 @@ class AppPreferences @Inject constructor(
             chargingOnly = prefs[Keys.CHARGING_ONLY] ?: false,
             pauseAllUploads = prefs[Keys.PAUSE_ALL_UPLOADS] ?: false,
             strictDeleteVerification = prefs[Keys.STRICT_DELETE_VERIFICATION] ?: false,
-            encryptionPlaceholderEnabled = prefs[Keys.ENCRYPTION_PLACEHOLDER] ?: false,
+            encryptionPlaceholderEnabled = true,
             phoneStorageTier = prefs[Keys.PHONE_STORAGE_TIER] ?: "128 GB",
             preferredSources = sources,
             preferredBackendChoice = prefs[Keys.PREFERRED_BACKEND_CHOICE]
@@ -135,7 +135,7 @@ class AppPreferences @Inject constructor(
     }
 
     suspend fun setEncryptionPlaceholderEnabled(enabled: Boolean) {
-        dataStore.edit { it[Keys.ENCRYPTION_PLACEHOLDER] = enabled }
+        dataStore.edit { it[Keys.ENCRYPTION_PLACEHOLDER] = true }
     }
 
     suspend fun setCustomGoogleClientId(clientId: String) {
@@ -208,7 +208,7 @@ class AppPreferences @Inject constructor(
             prefs[Keys.WIFI_ONLY] = defaults.wifiOnly
             prefs[Keys.CHARGING_ONLY] = defaults.chargingOnly
             prefs[Keys.STRICT_DELETE_VERIFICATION] = defaults.strictDeleteVerification
-            prefs[Keys.ENCRYPTION_PLACEHOLDER] = defaults.encryptionPlaceholderEnabled
+            prefs[Keys.ENCRYPTION_PLACEHOLDER] = true
             prefs[Keys.CUSTOM_GOOGLE_CLIENT_ID] = defaults.customGoogleClientId
             prefs[Keys.ROUTING_STRATEGY] = defaults.routingStrategy.name
             prefs[Keys.ONBOARDING_COMPLETED] = true
