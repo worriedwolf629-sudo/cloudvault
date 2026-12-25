@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const saved = localStorage.getItem("cv-color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <title>CloudVault — Web Companion Preview</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="companion-bar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+          <path d="m9 15 2 2 4-4"/>
+        </svg>
+      </span>
+      <div>
+        <div class="brand-title">CloudVault <span class="preview-pill">Preview Demo Data</span></div>
+        <div class="brand-sub">Interactive browser companion mirroring the Android app</div>
+      </div>
+    </div>
+
+    <div class="companion-actions">
+      <div class="segmented" role="group" aria-label="Preview viewport mode">
+        <button type="button" class="seg-btn" data-mode="desktop" aria-pressed="true">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+          Desktop
+        </button>
+        <button type="button" class="seg-btn" data-mode="phone" aria-pressed="false">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 18h.01"/></svg>
+          Phone
+        </button>
+      </div>
+      <button type="button" id="themeQuickToggle" class="icon-btn" aria-label="Toggle light or dark theme" title="Toggle theme">
+        <svg class="icon-sun" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-14.07 7.07-1.41 1.41M17.66 6.34l1.41-1.41"/></svg>
+        <svg class="icon-moon" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+      <button type="button" id="resetDemoBtn" class="btn btn-outline btn-sm">Reset Demo</button>
+    </div>
+  </header>
+
+  <div class="stage" id="stage" data-mode="desktop">
+    <div class="app-frame">
+      <div class="phone-notch" aria-hidden="true"><span></span></div>
+
+      <div class="app-shell">
+        <aside class="desktop-rail" aria-label="Primary navigation">
+          <div class="rail-header">
+            <span class="badge-chip">VFS v3</span>
+            <span class="rail-caption">Smart Tiered</span>
+          </div>
+          <nav class="rail-nav" aria-label="CloudVault sections">
+            <button type="button" class="nav-btn" data-screen="gallery" aria-current="page">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></svg>
+              <span>Gallery</span>
+            </button>
+            <button type="button" class="nav-btn" data-screen="dashboard">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+              <span>Dashboard</span>
+            </button>
+            <button type="button" class="nav-btn" data-screen="queue">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+              <span>Queue</span>
+              <span class="nav-count" id="railQueueBadge" hidden>0</span>
+            </button>
+            <button type="button" class="nav-btn" data-screen="settings">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+              <span>Settings</span>
+            </button>
+          </nav>
+          <div class="rail-footer">
+            <div class="mini-pool" id="railPoolSummary"></div>
+            <button type="button" class="btn btn-primary btn-block" id="railAccountsBtn">Manage Accounts</button>
+          </div>
+        </aside>
+
+        <main class="main-view" id="mainView">
+          <!-- Screen 1: Gallery (Default, matching Android app) -->
+          <section class="screen" id="screen-gallery" aria-labelledby="galleryHeading">
+            <div class="screen-top">
+              <div>
+                <h1 id="galleryHeading">Gallery</h1>
+                <p class="subtitle">Instant local Room index — zero remote API calls to render grids</p>
+              </div>
+              <div class="row-actions">
+                <button type="button" class="btn btn-outline" id="scanMediaBtn">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                  Scan
+                </button>
+              </div>
+            </div>
+
+            <div class="tabs-bar">
+              <div class="tablist" role="tablist" aria-label="Gallery media categories">
+                <button type="button" role="tab" id="tab-photos" aria-selected="true" data-gallery-tab="photos">Photos &amp; Video</button>
+                <button type="button" role="tab" id="tab-music" aria-selected="false" data-gallery-tab="music">Music (<span id="musicCount">0</span>)</button>
+                <button type="button" role="tab" id="tab-docs" aria-selected="false" data-gallery-tab="docs">Docs &amp; Files (<span id="docsCount">0</span>)</button>
+              </div>
+            </div>
+
+            <div class="gallery-toolbar" id="photosToolbar">
+              <div class="chip-row" role="group" aria-label="Timeline grouping">
+                <button type="button" class="chip" data-group="DAY" aria-pressed="true">By Day</button>
+                <button type="button" class="chip" data-group="MONTH" aria-pressed="false">By Month</button>
+              </div>
+              <div class="chip-row" role="group" aria-label="Filter by storage source">
+                <button type="button" class="chip" data-source-filter="ALL" aria-pressed="true">All</button>
+                <button type="button" class="chip" data-source-filter="GDRIVE" aria-pressed="false">Drive Pool</button>
+                <button type="button" class="chip" data-source-filter="TELEGRAM" aria-pressed="false">Telegram</button>
+                <button type="button" class="chip" data-source-filter="ENCRYPTED" aria-pressed="false">Encrypted</button>
+              </div>
+            </div>
+
+            <div id="panel-photos" role="tabpanel" aria-labelledby="tab-photos" class="tab-panel">
+              <div id="photosGridContainer" class="timeline-container"></div>
+            </div>
+            <div id="panel-music" role="tabpanel" aria-labelledby="tab-music" class="tab-panel" hidden="until-found">
+              <div id="musicListContainer" class="list-stack"></div>
+            </div>
+            <div id="panel-docs" role="tabpanel" aria-labelledby="tab-docs" class="tab-panel" hidden="until-found">
+              <div id="docsListContainer" class="list-stack"></div>
+            </div>
+          </section>
+
+          <!-- Screen 2: Dashboard -->
+          <section class="screen" id="screen-dashboard" aria-labelledby="dashboardHeading" hidden>
+            <div class="screen-top">
+              <div>
+                <h1 id="dashboardHeading">Storage Dashboard</h1>
+                <p class="subtitle">Unified Drive pool capacity, Telegram vault overflow, and safe cleanup</p>
+              </div>
+              <button type="button" class="btn btn-primary" id="openAccountsBtn">Accounts</button>
+            </div>
+            <div id="dashboardContainer" class="dashboard-stack"></div>
+          </section>
+
+          <!-- Screen 3: Queue -->
+          <section class="screen" id="screen-queue" aria-labelledby="queueHeading" hidden>
+            <div class="screen-top">
+              <div>
+                <h1 id="queueHeading">Sync Queue &amp; Activity</h1>
+                <p class="subtitle">Persistent backoff scheduling, parallel uploads, and encrypted index snapshots</p>
+              </div>
+            </div>
+            <div id="queueContainer" class="queue-stack"></div>
+          </section>
+
+          <!-- Screen 4: Settings -->
+          <section class="screen" id="screen-settings" aria-labelledby="settingsHeading" hidden>
+            <div class="screen-top">
+              <div>
+                <h1 id="settingsHeading">Settings &amp; Storage Manager</h1>
+                <p class="subtitle">Smart Tiered Routing, AES-256-GCM encryption, folder rules, and BYO keys</p>
+              </div>
+            </div>
+            <div id="settingsContainer" class="settings-stack"></div>
+          </section>
+        </main>
+
+        <!-- Persistent Audio Mini-Player -->
+        <div class="mini-player" id="miniPlayer" hidden>
+          <div class="mini-player-info">
+            <div class="mini-art" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            </div>
+            <div class="mini-text">
+              <strong id="miniTrackTitle">No track</strong>
+              <span id="miniTrackMeta">Ready</span>
+            </div>
+          </div>
+          <div class="mini-controls">
+            <button type="button" class="icon-btn" id="audioPrevBtn" aria-label="Previous track">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" id="audioPlayPauseBtn" aria-label="Play or pause">Play</button>
+            <button type="button" class="icon-btn" id="audioNextBtn" aria-label="Next track">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+            </button>
+          </div>
+          <input type="range" id="audioSeekSlider" min="0" max="100" value="0" aria-label="Seek audio position" class="mini-seek">
+        </div>
+
+        <!-- Bottom Navigation (shown on mobile viewport or Phone preview mode) -->
+        <nav class="bottom-nav" aria-label="Primary mobile navigation">
+          <button type="button" class="bottom-btn" data-screen="gallery" aria-current="page">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></svg>
+            <span>Gallery</span>
+          </button>
+          <button type="button" class="bottom-btn" data-screen="dashboard">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            <span>Dashboard</span>
+          </button>
+          <button type="button" class="bottom-btn" data-screen="queue">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+            <span>Queue</span>
+          </button>
+          <button type="button" class="bottom-btn" data-screen="settings">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+            <span>Settings</span>
+          </button>
+        </nav>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live toast announcement -->
+  <div class="toast-host" id="toastHost" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Media Viewer Modal -->
+  <dialog id="viewerDialog" closedby="any" aria-labelledby="viewerTitle">
+    <div class="dialog-header">
+      <h1 id="viewerTitle">Media Preview</h1>
+      <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close viewer">✕</button></form>
+    </div>
+    <div id="viewerBody" class="dialog-body"></div>
+  </dialog>
+
+  <!-- Manage Accounts Modal -->
+  <dialog id="accountsDialog" closedby="any" aria-labelledby="accountsTitle">
+    <div class="dialog-header">
+      <h1 id="accountsTitle">Manage Storage Accounts</h1>
+      <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close accounts dialog">✕</button></form>
+    </div>
+    <div id="accountsBody" class="dialog-body"></div>
+  </dialog>
+
+  <!-- Telegram BYO Setup Modal -->
+  <dialog id="telegramDialog" closedby="any" aria-labelledby="telegramTitle">
+    <div class="dialog-header">
+      <h1 id="telegramTitle">Connect Telegram Vault (BYO)</h1>
+      <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close Telegram setup">✕</button></form>
+    </div>
+    <div id="telegramBody" class="dialog-body"></div>
+  </dialog>
+
+  <!-- Safe Delete ("Free Up Space") Verifier Modal -->
+  <dialog id="safeDeleteDialog" closedby="any" aria-labelledby="safeDeleteTitle">
+    <div class="dialog-header">
+      <h1 id="safeDeleteTitle">Free Up Space — Verification</h1>
+      <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close verification dialog">✕</button></form>
+    </div>
+    <div id="safeDeleteBody" class="dialog-body"></div>
+  </dialog>
+
+  <script src="./data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
