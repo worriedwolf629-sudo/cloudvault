@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,8 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CloudQueue
-import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -25,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,144 +48,157 @@ fun BackendConnectionGuides(
         }
         if (choice == BackendPreferenceChoice.GOOGLE_DRIVE || choice == BackendPreferenceChoice.BOTH) {
             GoogleDriveGuideCard()
+            GoogleRefreshKeyGuideCard()
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TelegramGuideCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val steps = listOf(
-        "Visit my.telegram.org and sign in with your Telegram phone number.",
-        "Open 'API development tools', create an app, and copy your API ID & API Hash.",
-        "In this project's local.properties, set TELEGRAM_API_ID and TELEGRAM_API_HASH (or use an already-configured build).",
-        "In Dashboard -> Accounts -> + Telegram, enter your phone number, SMS/Telegram code, and 2FA password.",
-        "CloudVault automatically creates a private channel where your backups are stored safely!",
+        "Log in with your phone number on Telegram's website.",
+        "Open 'API development tools'. Name it CloudVault.",
+        "Copy your API ID and API Hash.",
+        "Tap Accounts -> + Telegram and paste both codes.",
+        "Enter your phone, code, and pick or create a private channel!",
     )
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Send,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
                 Text(
-                    text = "How to Connect Telegram",
+                    text = "Connect Telegram",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+            }
+            steps.forEachIndexed { idx, step ->
+                NumberedStepRow(idx + 1, step, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary, MaterialTheme.colorScheme.onTertiaryContainer)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GuideLinkButton("Log In", "https://my.telegram.org/auth") { url -> openUrl(context, url) }
+                GuideLinkButton("Create App", "https://my.telegram.org/apps") { url -> openUrl(context, url) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun GoogleDriveGuideCard(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val steps = listOf(
+        "Create a Google Cloud project named CloudVault.",
+        "Turn ON 'Google Drive API'.",
+        "Set up your app name under Google Auth -> Overview.",
+        "Add your Gmail(s) under Audience -> Test users.",
+        "Create Android (com.cloudvault.app) and Web keys, then tap + Google Drive!",
+    )
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.CloudQueue, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(
+                    text = "Connect Google Drive",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             }
             steps.forEachIndexed { idx, step ->
-                NumberedStepRow(
-                    number = idx + 1,
-                    text = step,
-                    badgeColor = MaterialTheme.colorScheme.primary,
-                    badgeTextColor = MaterialTheme.colorScheme.onPrimary,
-                    textColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
+                NumberedStepRow(idx + 1, step, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, MaterialTheme.colorScheme.onPrimaryContainer)
             }
-            OutlinedButton(
-                onClick = {
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://my.telegram.org")))
-                    }
-                },
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text("  Open my.telegram.org")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GuideLinkButton("New Project", "https://console.cloud.google.com/projectcreate") { url -> openUrl(context, url) }
+                GuideLinkButton("Enable Drive", "https://console.cloud.google.com/apis/library/drive.googleapis.com") { url -> openUrl(context, url) }
+                GuideLinkButton("Test Users", "https://console.cloud.google.com/auth/audience") { url -> openUrl(context, url) }
+                GuideLinkButton("Keys", "https://console.cloud.google.com/auth/clients") { url -> openUrl(context, url) }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun GoogleDriveGuideCard(modifier: Modifier = Modifier) {
+fun GoogleRefreshKeyGuideCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val steps = listOf(
-        "Open Google Cloud Console -> APIs & Services -> Enable 'Google Drive API'.",
-        "Go to Google Auth platform -> Clients -> Create an Android OAuth client (package: com.cloudvault.app + your SHA-1).",
-        "Create a Web application OAuth client and copy its Client ID (ends with .apps.googleusercontent.com).",
-        "Paste that Web Client ID into 'Advanced: Use My Own Google Key' (or GOOGLE_WEB_CLIENT_ID in local.properties).",
-        "Tap Dashboard -> Accounts -> + Google Drive, pick any Google account on your phone, and allow the drive.file permission!",
+        "Add https://developers.google.com/oauthplayground to your Web key.",
+        "Open Google Tool, tap the Gear icon, paste your Client ID & Secret.",
+        "Paste scope: https://www.googleapis.com/auth/drive.file -> Authorize.",
+        "Exchange code -> copy Refresh token -> tap + BYO Token!",
     )
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.CloudQueue,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Key, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 Text(
-                    text = "How to Connect Google Drive (Multi-Account)",
+                    text = "Google Drive (Login Key)",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
             }
             steps.forEachIndexed { idx, step ->
-                NumberedStepRow(
-                    number = idx + 1,
-                    text = step,
-                    badgeColor = MaterialTheme.colorScheme.secondary,
-                    badgeTextColor = MaterialTheme.colorScheme.onSecondary,
-                    textColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
+                NumberedStepRow(idx + 1, step, MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.onSecondary, MaterialTheme.colorScheme.onSecondaryContainer)
             }
-            OutlinedButton(
-                onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://console.cloud.google.com/auth/clients")),
-                        )
-                    }
-                },
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text("  Open Google Cloud Console")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GuideLinkButton("Open Google Tool", "https://developers.google.com/oauthplayground/") { url -> openUrl(context, url) }
+                GuideLinkButton("Open Keys", "https://console.cloud.google.com/auth/clients") { url -> openUrl(context, url) }
             }
         }
     }
 }
 
 @Composable
+private fun GuideLinkButton(
+    label: String,
+    url: String,
+    onOpen: (String) -> Unit,
+) {
+    OutlinedButton(onClick = { onOpen(url) }) {
+        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+        Text("  $label", style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+private fun openUrl(context: android.content.Context, url: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+}
+
+@Composable
 private fun NumberedStepRow(
     number: Int,
     text: String,
-    badgeColor: androidx.compose.ui.graphics.Color,
-    badgeTextColor: androidx.compose.ui.graphics.Color,
-    textColor: androidx.compose.ui.graphics.Color,
+    badgeColor: Color,
+    badgeTextColor: Color,
+    textColor: Color,
 ) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
         Box(
             modifier = Modifier
                 .size(20.dp)
@@ -204,4 +221,3 @@ private fun NumberedStepRow(
         )
     }
 }
-

@@ -187,6 +187,7 @@ fun AccountsDialog(
                 ) {
                     if (showGuide) {
                         item { GoogleDriveGuideCard() }
+                        item { GoogleRefreshKeyGuideCard() }
                         item { TelegramGuideCard() }
                     }
 

@@ -53,6 +53,7 @@ import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.ui.accounts.AccountStatusBadge
 import com.cloudvault.app.ui.accounts.AccountsDialog
 import com.cloudvault.app.ui.accounts.GoogleDriveGuideCard
+import com.cloudvault.app.ui.accounts.GoogleRefreshKeyGuideCard
 import com.cloudvault.app.ui.accounts.TelegramGuideCard
 import com.cloudvault.app.ui.accounts.TelegramSetupDialog
 
@@ -308,6 +309,7 @@ fun DashboardScreen(
             }
             item { TelegramGuideCard() }
             item { GoogleDriveGuideCard() }
+            item { GoogleRefreshKeyGuideCard() }
         } else {
             items(state.accounts, key = { it.id }) { account ->
                 Card(modifier = Modifier.fillMaxWidth()) {

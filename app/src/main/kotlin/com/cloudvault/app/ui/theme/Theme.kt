@@ -68,7 +68,7 @@ private val LightColorScheme = lightColorScheme(
 
 @Composable
 fun CloudVaultTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = true,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {

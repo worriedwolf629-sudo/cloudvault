@@ -1,11 +1,9 @@
 package com.cloudvault.app.ui.navigation
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Settings
@@ -28,12 +26,6 @@ enum class AppDestination(
         label = "Dashboard",
         selectedIcon = Icons.Rounded.Dashboard,
         unselectedIcon = Icons.Outlined.Dashboard,
-    ),
-    QUEUE(
-        route = "queue",
-        label = "Queue",
-        selectedIcon = Icons.Rounded.CloudQueue,
-        unselectedIcon = Icons.Outlined.CloudQueue,
     ),
     SETTINGS(
         route = "settings",
