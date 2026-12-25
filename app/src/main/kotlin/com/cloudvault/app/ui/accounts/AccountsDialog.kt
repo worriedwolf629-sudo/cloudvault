@@ -369,7 +369,7 @@ private fun CapEditorDialog(
         title = { Text("Storage Cap for ${account.displayName}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Default cap for Google Drive accounts is 14 GB. Leave blank for unlimited.")
+                Text("Default cap for Google Drive accounts is 13 GB (leaves 2 GB free on 15 GB Gmail accounts; 10 accounts = 130 GB). Leave blank for unlimited.")
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it.filter { ch -> ch.isDigit() } },

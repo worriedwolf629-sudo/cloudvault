@@ -4,7 +4,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { ensureMasterKey, deriveKeyFromPassphrase, sealSecret, openSecret } from "./crypto.js";
 
-export const DEFAULT_DRIVE_CAP_BYTES = 14 * 1024 * 1024 * 1024;
+export const DEFAULT_DRIVE_CAP_BYTES = 13 * 1024 * 1024 * 1024;
 
 export function createStore(dataDir) {
   fs.mkdirSync(dataDir, { recursive: true });

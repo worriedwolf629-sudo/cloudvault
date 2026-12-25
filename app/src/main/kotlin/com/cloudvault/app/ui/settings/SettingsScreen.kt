@@ -227,9 +227,9 @@ fun SettingsScreen(
                             )
                             Text(
                                 text = when (strategy) {
-                                    RoutingStrategy.SMART_TIERED -> "Smart Tiered (Drive <= ${settings.tieredThresholdMb} MB, large/RAW/90%+ -> Telegram)"
-                                    RoutingStrategy.PRIORITY -> "User priority order"
-                                    RoutingStrategy.MOST_FREE_SPACE -> "Most free space"
+                                    RoutingStrategy.SMART_TIERED -> "Smart Tiered (least-used Drive under 13 GB cap; large/RAW/overflow -> Telegram)"
+                                    RoutingStrategy.PRIORITY -> "User priority order (switches to next Drive at 13 GB cap)"
+                                    RoutingStrategy.MOST_FREE_SPACE -> "Most free space (least used first — switches Drive at 13 GB)"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                             )

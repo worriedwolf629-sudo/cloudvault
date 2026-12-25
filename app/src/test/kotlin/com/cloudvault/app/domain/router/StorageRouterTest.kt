@@ -136,5 +136,45 @@ class StorageRouterTest {
 
         assertEquals(2L, selected?.id)
     }
+
+    @Test
+    fun tenAccountsAt13GbCap_picksLeastUsedAndRollsOverAt13Gb() {
+        val gb = 1024L * 1024 * 1024
+        val cap13Gb = 13L * gb
+        val accounts = (1L..10L).map { idx ->
+            val used = when (idx) {
+                1L -> 12L * gb + 950L * 1024 * 1024 // almost full at 13 GB cap
+                2L -> 13L * gb                      // full at 13 GB cap
+                7L -> 1L * gb                       // least used (12 GB remaining)
+                else -> 6L * gb                     // 7 GB remaining
+            }
+            account(
+                id = idx,
+                priority = (idx - 1).toInt(),
+                capBytes = cap13Gb,
+                usedBytes = used,
+                totalBytes = 15L * gb,
+            )
+        }
+
+        // Combined pool cap = 10 * 13 GB = 130 GB
+        assertEquals(130L * gb, accounts.sumOf { it.capBytes ?: 0L })
+
+        // Most free space chooses least-used account #7
+        val best = router.selectDestination(
+            accounts = accounts,
+            fileSizeBytes = 100L * 1024 * 1024,
+            strategy = RoutingStrategy.MOST_FREE_SPACE,
+        )
+        assertEquals(7L, best?.id)
+
+        // Priority routing skips #1 (would exceed 13 GB) and #2 (at 13 GB cap) -> picks #3
+        val rollover = router.selectDestination(
+            accounts = accounts,
+            fileSizeBytes = 100L * 1024 * 1024,
+            strategy = RoutingStrategy.PRIORITY,
+        )
+        assertEquals(3L, rollover?.id)
+    }
 }
 

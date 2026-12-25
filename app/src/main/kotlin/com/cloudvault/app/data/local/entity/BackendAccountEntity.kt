@@ -27,7 +27,8 @@ data class BackendAccountEntity(
     val authMode: String = "CREDENTIAL_MANAGER",
 ) {
     companion object {
-        const val DEFAULT_DRIVE_CAP_BYTES: Long = 14L * 1024L * 1024L * 1024L
+        // Default 13 GB cap per Google Drive / Gmail account (leaves 2 GB free on 15 GB accounts; 10 accounts = 130 GB).
+        const val DEFAULT_DRIVE_CAP_BYTES: Long = 13L * 1024L * 1024L * 1024L
         const val AUTH_MODE_CREDENTIAL_MANAGER = "CREDENTIAL_MANAGER"
         const val AUTH_MODE_BYO_REFRESH_TOKEN = "BYO_REFRESH_TOKEN"
         const val AUTH_MODE_TDLIB_SESSION = "TDLIB_SESSION"

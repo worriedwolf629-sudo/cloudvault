@@ -279,7 +279,7 @@ fun DashboardScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Google Drive Pool (${pool.accountCount} accounts)",
+                                text = "Google Drive Pool (${pool.accountCount} acct • ${Formatter.formatFileSize(context, pool.effectiveCapBytes)} usable)",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )

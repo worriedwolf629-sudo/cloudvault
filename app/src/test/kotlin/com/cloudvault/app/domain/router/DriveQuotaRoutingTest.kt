@@ -50,16 +50,16 @@ class DriveQuotaRoutingTest {
         val gb = 1024L * 1024L * 1024L
         val fakeBackend = FakeStorageBackend()
 
-        // Priority 0 account initially looks empty locally, but API reports 13.95 GB used (near 14 GB cap)!
+        // Priority 0 account initially looks empty locally, but API reports 12.95 GB used (near 13 GB cap)!
         fakeBackend.setQuota(
             1L,
             StorageQuota(
-                usedBytes = 14L * gb - 50L * 1024 * 1024,
+                usedBytes = 13L * gb - 50L * 1024 * 1024,
                 totalBytes = 15L * gb,
                 appUsedBytes = 0L,
             ),
         )
-        // Priority 1 account has plenty of room under its 14 GB cap.
+        // Priority 1 account has plenty of room under its 13 GB cap.
         fakeBackend.setQuota(
             2L,
             StorageQuota(

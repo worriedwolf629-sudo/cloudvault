@@ -48,7 +48,7 @@ CloudVault automatically creates nested folders inside each linked Drive account
 - `CloudVault/thumbnails/` — compressed WebP thumbnails for fast gallery sync
 - `CloudVault/backups/` — encrypted metadata database snapshots
 
-Each Google Drive account defaults to a **14 GB app cap** (leaving 1 GB buffer on standard 15 GB free accounts) and can be customized per account in **Dashboard -> Accounts -> Set Cap**.
+Each Google Drive account defaults to a **13 GB app cap** (leaving 2 GB buffer on standard 15 GB free accounts; e.g., 10 accounts = 130 GB usable) and can be customized per account in **Dashboard -> Accounts -> Set Cap**.
 
 ---
 

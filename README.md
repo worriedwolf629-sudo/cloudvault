@@ -150,7 +150,7 @@ There is **no guaranteed "unlimited free storage" loophole**, and **no app can p
 ### Google Drive
 - **Connect only Google accounts you genuinely own** (for example, your personal account and a secondary/work account) via the official `drive.file` scope.
 - **Do not mass-create free accounts** just to dodge the 15 GB storage limit — doing so can violate Google's Terms of Service and risk account suspension.
-- **Keep the default 14 GB cap** per account so your Gmail and Google Photos still have free space.
+- **Keep the default 13 GB cap** per account (leaves 2 GB free on 15 GB Gmail accounts; e.g., 10 accounts = 130 GB usable). Once an account hits 13 GB, CloudVault skips it and picks the next Drive automatically.
 
 ### General Safety
 - **Keep a second copy** of anything irreplaceable (local drive / NAS / paid cloud). Platforms can change free-tier limits or lock accounts at any time.
