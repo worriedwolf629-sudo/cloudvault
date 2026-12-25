@@ -23,7 +23,7 @@ CloudVault supports linking multiple Google accounts using the narrow `https://w
 4. Under **Google Auth platform -> Clients**, create:
    - **Android OAuth Client**:
      - Package name: `com.cloudvault.app`
-     - Debug keystore SHA-1 (current machine): `B6:EF:DB:FD:CC:A5:56:D3:55:88:51:C0:C1:7E:B7:89:E4:11:34:C9`
+     - Debug keystore SHA-1: `<YOUR_DEBUG_KEYSTORE_SHA1>`
      - *(To get the SHA-1 on another machine, run `keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android`.)*
    - **Web application OAuth Client**:
      - Copy the **Client ID** (`...apps.googleusercontent.com`) and, if using BYO refresh-token exchange, the **Client Secret**.
@@ -36,7 +36,7 @@ CloudVault supports linking multiple Google accounts using the narrow `https://w
    - Or tap **`+ BYO Token`** to enter a Google email, optional Client ID/Secret (defaults to saved values or `BuildConfig`), and OAuth **Refresh Token**. CloudVault automatically refreshes short-lived access tokens against `https://oauth2.googleapis.com/token`.
 
 **Option 2: Build-Time via `local.properties`**
-Add any subset of these keys to `/home/arish/.gemini/antigravity/scratch/cloudvault/local.properties` (git-ignored):
+Add any subset of these keys to `local.properties` in the project root (git-ignored):
 ```properties
 GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your-oauth-client-secret
@@ -111,7 +111,7 @@ Configure routing in **Settings**:
 ## 6. Build, Test & Lint Commands
 
 ```bash
-cd /home/arish/.gemini/antigravity/scratch/cloudvault
+cd cloudvault
 ./gradlew :app:checkDebugAarMetadata assembleDebug testDebugUnitTest lintDebug
 ```
 
