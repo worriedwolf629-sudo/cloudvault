@@ -43,13 +43,17 @@ class PayloadKeyStore @Inject constructor(
 
     @Synchronized
     fun deriveAndSaveFromPassphrase(passphrase: String, saltBase64: String? = null): String {
-        require(passphrase.length >= 6) { "Passphrase must be at least 6 characters" }
         val salt = saltBase64?.let { Base64.getDecoder().decode(it) }
             ?: ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, PBKDF2_ITERATIONS, 256)
-        val derived = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        val derived = deriveKeyBytes(passphrase, salt)
         saveDek(derived)
         return Base64.getEncoder().encodeToString(salt)
+    }
+
+    @Synchronized
+    fun setDekBytes(raw: ByteArray) {
+        require(raw.size == 32) { "Key must be 32 bytes (AES-256)" }
+        saveDek(raw)
     }
 
     fun exportDekBase64(): String = Base64.getEncoder().encodeToString(getOrCreateDek())
@@ -65,7 +69,18 @@ class PayloadKeyStore @Inject constructor(
         keyFile.writeText(cryptoManager.encrypt(b64))
     }
 
-    private companion object {
-        const val PBKDF2_ITERATIONS = 120_000
+    companion object {
+        private const val PBKDF2_ITERATIONS = 120_000
+
+        fun deriveKeyBytes(passphrase: String, salt: ByteArray): ByteArray {
+            require(passphrase.length >= 6) { "Password must be at least 6 characters" }
+            val spec = PBEKeySpec(passphrase.toCharArray(), salt, PBKDF2_ITERATIONS, 256)
+            return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        }
+
+        fun deriveKeyBytes(passphrase: String, saltBase64: String): ByteArray {
+            val salt = Base64.getDecoder().decode(saltBase64.trim())
+            return deriveKeyBytes(passphrase, salt)
+        }
     }
 }

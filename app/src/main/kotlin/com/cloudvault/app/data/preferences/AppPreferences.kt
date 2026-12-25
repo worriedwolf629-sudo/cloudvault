@@ -41,6 +41,7 @@ data class UserSettings(
     val uploadWindowStartHour: Int = 23,
     val uploadWindowEndHour: Int = 6,
     val autoQueueNewFiles: Boolean = false,
+    val vaultKdfSaltB64: String = "",
 )
 
 @Singleton
@@ -74,6 +75,7 @@ class AppPreferences @Inject constructor(
         val UPLOAD_WINDOW_START_HOUR = intPreferencesKey("upload_window_start_hour")
         val UPLOAD_WINDOW_END_HOUR = intPreferencesKey("upload_window_end_hour")
         val AUTO_QUEUE_NEW_FILES = booleanPreferencesKey("auto_queue_new_files")
+        val VAULT_KDF_SALT_B64 = stringPreferencesKey("vault_kdf_salt_b64")
     }
 
     val settings: Flow<UserSettings> = dataStore.data.map { prefs ->
@@ -114,6 +116,7 @@ class AppPreferences @Inject constructor(
             uploadWindowStartHour = (prefs[Keys.UPLOAD_WINDOW_START_HOUR] ?: 23).coerceIn(0, 23),
             uploadWindowEndHour = (prefs[Keys.UPLOAD_WINDOW_END_HOUR] ?: 6).coerceIn(0, 23),
             autoQueueNewFiles = prefs[Keys.AUTO_QUEUE_NEW_FILES] ?: false,
+            vaultKdfSaltB64 = prefs[Keys.VAULT_KDF_SALT_B64] ?: "",
         )
     }
 
@@ -200,6 +203,10 @@ class AppPreferences @Inject constructor(
 
     suspend fun setAutoQueueNewFiles(enabled: Boolean) {
         dataStore.edit { it[Keys.AUTO_QUEUE_NEW_FILES] = enabled }
+    }
+
+    suspend fun setVaultKdfSaltB64(saltB64: String) {
+        dataStore.edit { it[Keys.VAULT_KDF_SALT_B64] = saltB64.trim() }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {

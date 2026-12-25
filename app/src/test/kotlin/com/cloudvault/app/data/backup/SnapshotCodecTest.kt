@@ -157,4 +157,36 @@ class SnapshotCodecTest {
         )
         assertEquals(99L, mappedId)
     }
+
+    @Test
+    fun passphraseSaltedSnapshot_roundTripsWithPasswordAndRejectsWrongPassword() {
+        val salt = java.util.Base64.getEncoder().encodeToString(ByteArray(16) { (it + 7).toByte() })
+        val derivedKey = com.cloudvault.app.data.security.PayloadKeyStore.deriveKeyBytes("my-vault-pass-99", salt)
+        val engine = PayloadCryptoEngine { derivedKey }
+        val file = FileRecordEntity(
+            id = 5L,
+            contentUri = "content://media/5",
+            fileName = "trip.mp4",
+            mimeType = "video/mp4",
+            category = MediaCategory.VIDEO,
+            sizeBytes = 5000L,
+            sha256 = "sha-trip",
+            dateAddedSeconds = 50L,
+            dateModifiedSeconds = 50L,
+            status = FileStatus.UPLOADED,
+            remoteId = "tg-5",
+        )
+        val snapshot = SnapshotCodec.toSnapshot(emptyList(), listOf(file), emptyList(), onlyUploaded = true)
+        val encoded = SnapshotCodec.encodeAndEncrypt(snapshot, engine, kdfSaltBase64 = salt)
+
+        assertEquals(salt, SnapshotCodec.peekKdfSalt(encoded))
+
+        val (decoded, reDerivedKey) = SnapshotCodec.decryptWithPassphrase(encoded, "my-vault-pass-99")
+        assertEquals(1, decoded.files.size)
+        assertEquals("trip.mp4", decoded.files[0].fileName)
+        assertEquals(derivedKey.toList(), reDerivedKey.toList())
+
+        val failedWrongPw = runCatching { SnapshotCodec.decryptWithPassphrase(encoded, "wrong-password") }
+        assertEquals(true, failedWrongPw.isFailure)
+    }
 }

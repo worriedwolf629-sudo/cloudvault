@@ -85,10 +85,10 @@ class TelegramStorageBackend @Inject constructor(
                     )
                 } ?: throw IllegalStateException("Cannot open source stream for ${request.fileName}")
 
-                val caption = if (!request.encryptionMetadata.isNullOrBlank()) {
-                    "CloudVault | ${request.fileName} | part ${slice.partIndex + 1}/${slice.totalParts} | enc"
-                } else {
-                    "CloudVault | ${request.fileName} | part ${slice.partIndex + 1}/${slice.totalParts} | sha256:${request.sha256}"
+                val caption = when {
+                    request.isMetadataBackup -> "CloudVault_Snapshot | ${request.fileName}"
+                    !request.encryptionMetadata.isNullOrBlank() -> "CloudVault | ${request.fileName} | part ${slice.partIndex + 1}/${slice.totalParts} | enc"
+                    else -> "CloudVault | ${request.fileName} | part ${slice.partIndex + 1}/${slice.totalParts} | sha256:${request.sha256}"
                 }
 
                 val (messageId, remoteFileId) = BackoffPolicy.retryWithBackoff(maxAttempts = 4) {

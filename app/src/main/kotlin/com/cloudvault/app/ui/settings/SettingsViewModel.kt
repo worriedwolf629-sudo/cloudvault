@@ -206,10 +206,11 @@ class SettingsViewModel @Inject constructor(
     fun setEncryptionPassphrase(passphrase: String) {
         viewModelScope.launch {
             runCatching {
-                payloadKeyStore.deriveAndSaveFromPassphrase(passphrase)
+                val saltB64 = payloadKeyStore.deriveAndSaveFromPassphrase(passphrase)
+                appPreferences.setVaultKdfSaltB64(saltB64)
             }.onSuccess {
                 recoveryKey.value = null
-                message.value = "Encryption key updated from passphrase and stored in Android Keystore."
+                message.value = "Vault Password saved! Remember it — it lets you restore on a new phone after Phone + OTP login."
             }.onFailure { err ->
                 message.value = err.message
             }

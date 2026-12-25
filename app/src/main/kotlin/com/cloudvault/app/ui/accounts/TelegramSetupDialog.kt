@@ -43,6 +43,7 @@ fun TelegramSetupDialog(
     var phone by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var vaultPassword by remember { mutableStateOf("") }
     var showGuide by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -167,6 +168,24 @@ fun TelegramSetupDialog(
                                     )
                                 }
                             }
+                        }
+                        Text(
+                            text = "New phone? Restore previous backups (optional):",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        OutlinedTextField(
+                            value = vaultPassword,
+                            onValueChange = { vaultPassword = it },
+                            label = { Text("Vault Password (6+ chars)") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Button(
+                            onClick = { viewModel.autoRestoreWithVaultPassword(vaultPassword) },
+                            enabled = !state.isBusy && vaultPassword.length >= 6,
+                        ) {
+                            Text("Restore My Backups")
                         }
                     }
                     is TelegramAuthState.Error -> {

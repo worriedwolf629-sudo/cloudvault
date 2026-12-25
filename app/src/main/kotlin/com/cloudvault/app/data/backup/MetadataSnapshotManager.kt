@@ -93,6 +93,7 @@ data class CloudVaultSnapshot(
 data class EncryptedSnapshotEnvelope(
     val encryptionMeta: FileEncryptionMetadata,
     val payloadBase64: String,
+    val kdfSaltBase64: String? = null,
 )
 
 data class RestoreSummary(
@@ -128,7 +129,11 @@ object SnapshotCodec {
         }?.id
     }
 
-    fun encodeAndEncrypt(snapshot: CloudVaultSnapshot, cryptoEngine: PayloadCryptoEngine): String {
+    fun encodeAndEncrypt(
+        snapshot: CloudVaultSnapshot,
+        cryptoEngine: PayloadCryptoEngine,
+        kdfSaltBase64: String? = null,
+    ): String {
         val rawBytes = json.encodeToString(snapshot).toByteArray(Charsets.UTF_8)
         val out = ByteArrayOutputStream()
         val meta = cryptoEngine.encryptStream(
@@ -139,8 +144,25 @@ object SnapshotCodec {
         val envelope = EncryptedSnapshotEnvelope(
             encryptionMeta = meta,
             payloadBase64 = java.util.Base64.getEncoder().encodeToString(out.toByteArray()),
+            kdfSaltBase64 = kdfSaltBase64,
         )
         return json.encodeToString(envelope)
+    }
+
+    fun peekKdfSalt(envelopeJson: String): String? =
+        runCatching { json.decodeFromString<EncryptedSnapshotEnvelope>(envelopeJson).kdfSaltBase64 }.getOrNull()
+
+    fun decryptWithPassphrase(
+        envelopeJson: String,
+        passphrase: String,
+    ): Pair<CloudVaultSnapshot, ByteArray> {
+        val envelope = json.decodeFromString<EncryptedSnapshotEnvelope>(envelopeJson)
+        val salt = envelope.kdfSaltBase64?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("This backup uses a Recovery Key instead of a Vault Password.")
+        val derivedKey = PayloadKeyStore.deriveKeyBytes(passphrase, salt)
+        val tempEngine = PayloadCryptoEngine { derivedKey }
+        val snapshot = decryptAndDecode(envelopeJson, tempEngine)
+        return snapshot to derivedKey
     }
 
     fun decryptAndDecode(envelopeJson: String, cryptoEngine: PayloadCryptoEngine): CloudVaultSnapshot {
@@ -239,7 +261,8 @@ class MetadataSnapshotManager @Inject constructor(
         val routes = folderRouteDao.getAll()
         // Only index backed-up (UPLOADED) files so un-uploaded local files never appear on a new phone
         val snapshot = SnapshotCodec.toSnapshot(accounts, files, routes, onlyUploaded = true)
-        val envelopeJson = SnapshotCodec.encodeAndEncrypt(snapshot, payloadKeyStore.engine)
+        val saltB64 = appPreferences.settings.first().vaultKdfSaltB64.ifBlank { null }
+        val envelopeJson = SnapshotCodec.encodeAndEncrypt(snapshot, payloadKeyStore.engine, kdfSaltBase64 = saltB64)
 
         val outFile = destination ?: File(context.filesDir, "snapshots/cloudvault_snapshot.enc.json")
         outFile.parentFile?.mkdirs()
@@ -286,6 +309,29 @@ class MetadataSnapshotManager @Inject constructor(
         onlyUploaded: Boolean = true,
     ): Result<RestoreSummary> = runCatching {
         val snapshot = SnapshotCodec.decryptAndDecode(sourceFile.readText(), payloadKeyStore.engine)
+        applySnapshotRestore(snapshot, onlyUploaded)
+    }
+
+    suspend fun restoreFromEncryptedFileWithPassword(
+        sourceFile: File,
+        password: String,
+        onlyUploaded: Boolean = true,
+    ): Result<RestoreSummary> = runCatching {
+        val rawJson = sourceFile.readText()
+        val salt = SnapshotCodec.peekKdfSalt(rawJson)
+        val (snapshot, derivedKey) = SnapshotCodec.decryptWithPassphrase(rawJson, password)
+        // Only persist derived key after decryption succeeds (wrong password never overwrites existing key)
+        payloadKeyStore.setDekBytes(derivedKey)
+        if (!salt.isNullOrBlank()) {
+            appPreferences.setVaultKdfSaltB64(salt)
+        }
+        applySnapshotRestore(snapshot, onlyUploaded)
+    }
+
+    private suspend fun applySnapshotRestore(
+        snapshot: CloudVaultSnapshot,
+        onlyUploaded: Boolean,
+    ): RestoreSummary {
         val localAccounts = backendAccountDao.getAll()
         val candidates = if (onlyUploaded) SnapshotCodec.filterBackedUpEntries(snapshot.files) else snapshot.files
         val skippedUnbacked = snapshot.files.size - candidates.size
@@ -350,7 +396,7 @@ class MetadataSnapshotManager @Inject constructor(
                 ),
             )
         }
-        RestoreSummary(
+        return RestoreSummary(
             restoredCount = restoredFiles,
             skippedUnbackedCount = skippedUnbacked,
             skippedDuplicateCount = skippedDuplicates,

@@ -553,11 +553,14 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                     Text(
-                        text = "1. Paste your saved Recovery Key above.\n2. Reconnect the same Telegram / Google Drive account(s) under Accounts.\n3. Tap Restore Backup File and pick your cloudvault_snapshot_*.enc.json file.",
+                        text = "1. Set a memorable Vault Password above (or save your Recovery Key).\n2. On a new phone, tap Log In & Restore (Telegram Phone + OTP), then enter your Vault Password.\n3. Or tap Restore Backup File to restore from a saved cloudvault_snapshot_*.enc.json file.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { showTelegramDialog = true }) {
+                            Text("Log In & Restore")
+                        }
                         OutlinedButton(onClick = { viewModel.exportEncryptedSnapshot() }) {
                             Text("Backup to Cloud")
                         }

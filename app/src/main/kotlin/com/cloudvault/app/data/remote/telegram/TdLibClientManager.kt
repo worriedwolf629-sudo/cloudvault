@@ -248,6 +248,22 @@ class TdLibClientManager @Inject constructor(
         Unit
     }
 
+    suspend fun findLatestSnapshotMessage(chatId: Long, limit: Int = 100): Result<Long?> = runCatching {
+        ensureStarted()
+        val history = sendSuspend<TdApi.Messages>(TdApi.GetChatHistory(chatId, 0, 0, limit, false))
+        for (msg in history.messages) {
+            val doc = msg.content as? TdApi.MessageDocument ?: continue
+            val caption = doc.caption?.text.orEmpty()
+            val fileName = doc.document?.fileName.orEmpty()
+            if (caption.startsWith("CloudVault_Snapshot", ignoreCase = true) ||
+                fileName.contains("cloudvault_snapshot", ignoreCase = true)
+            ) {
+                return@runCatching msg.id
+            }
+        }
+        null
+    }
+
     private fun handleUpdate(obj: TdApi.Object) {
         when (obj) {
             is TdApi.UpdateAuthorizationState -> handleAuthUpdate(obj.authorizationState)
