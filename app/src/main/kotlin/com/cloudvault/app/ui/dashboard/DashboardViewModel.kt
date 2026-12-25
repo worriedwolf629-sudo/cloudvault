@@ -15,6 +15,8 @@ import com.cloudvault.app.domain.cleanup.SafeDeletePlan
 import com.cloudvault.app.domain.cleanup.SafeDeleteVerifier
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.FileStatus
+import com.cloudvault.app.domain.router.DrivePoolQuotaSummary
+import com.cloudvault.app.domain.router.HybridStorageRouter
 import com.cloudvault.app.domain.upload.UploadOrchestrator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -45,6 +47,7 @@ data class AccountBreakdownItem(
 
 data class DashboardUiState(
     val accounts: List<BackendAccountEntity> = emptyList(),
+    val drivePoolSummary: DrivePoolQuotaSummary = DrivePoolQuotaSummary(0, 0L, 0L, 0L, 0L, 0.0),
     val accountBreakdowns: List<AccountBreakdownItem> = emptyList(),
     val backendSummaries: List<BackendUsageSummary> = emptyList(),
     val totalUploadedBytes: Long = 0L,
@@ -72,6 +75,7 @@ class DashboardViewModel @Inject constructor(
     private val mediaStoreDeleteHelper: MediaStoreDeleteHelper,
     private val appPreferences: AppPreferences,
     private val uploadOrchestrator: UploadOrchestrator,
+    private val hybridStorageRouter: HybridStorageRouter,
 ) : ViewModel() {
 
     private val _freeUpState = MutableStateFlow<FreeUpSpaceState>(FreeUpSpaceState.Idle)
@@ -192,6 +196,7 @@ class DashboardViewModel @Inject constructor(
 
         return DashboardUiState(
             accounts = accounts,
+            drivePoolSummary = hybridStorageRouter.computeDrivePoolSummary(accounts),
             accountBreakdowns = accountBreakdowns,
             backendSummaries = backendSummaries,
             totalUploadedBytes = totalAppStored,

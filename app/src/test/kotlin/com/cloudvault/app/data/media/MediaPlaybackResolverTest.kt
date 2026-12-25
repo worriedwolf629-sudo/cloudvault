@@ -5,6 +5,7 @@ import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.domain.backend.BackendRegistry
 import com.cloudvault.app.domain.backend.FakeStorageBackend
+import com.cloudvault.app.domain.model.AccountStatus
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.MediaCategory
@@ -114,4 +115,5 @@ private class StubAccountDao(private val account: BackendAccountEntity) : Backen
     override suspend fun deleteById(id: Long) {}
     override suspend fun updateQuota(id: Long, usedBytes: Long, totalBytes: Long, appUsedBytes: Long, syncedAt: Long) {}
     override suspend fun incrementUsage(id: Long, deltaBytes: Long) {}
+    override suspend fun updateStatus(id: Long, status: AccountStatus, rateLimitedUntilMillis: Long?) {}
 }

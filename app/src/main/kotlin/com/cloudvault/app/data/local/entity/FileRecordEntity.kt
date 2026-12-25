@@ -41,5 +41,15 @@ data class FileRecordEntity(
     val lastError: String? = null,
     val createdAtMillis: Long = System.currentTimeMillis(),
     val updatedAtMillis: Long = System.currentTimeMillis(),
+    val width: Int? = null,
+    val height: Int? = null,
+    val durationMs: Long? = null,
+    val exifTakenAt: Long? = null,
+    val exifLatitude: Double? = null,
+    val exifLongitude: Double? = null,
+    val thumbnailRemoteRef: String? = null,
+    val thumbnailAccountId: Long? = null,
+    val primaryProvider: String? = null,
+    val encryptionIv: String? = null,
+    val encryptionMetadata: String? = null,
 )
-

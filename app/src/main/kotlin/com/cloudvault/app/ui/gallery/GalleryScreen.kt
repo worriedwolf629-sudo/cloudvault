@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -154,6 +155,8 @@ fun GalleryScreen(
         when (selectedTab) {
             0 -> PhotoVideoGrid(
                 groups = state.visualGroups,
+                grouping = state.timelineGrouping,
+                onGroupingChange = viewModel::setTimelineGrouping,
                 viewModel = viewModel,
                 modifier = Modifier.weight(1f),
             )
@@ -170,6 +173,7 @@ fun GalleryScreen(
             2 -> DocumentsAndFilesTab(
                 documents = state.documentItems,
                 allFiles = state.allFiles,
+                sourceBadgeFor = viewModel::sourceBadgeFor,
                 onOpenRecord = viewModel::openAnyRecord,
                 modifier = Modifier.weight(1f),
             )
@@ -180,81 +184,129 @@ fun GalleryScreen(
 @Composable
 private fun PhotoVideoGrid(
     groups: List<GalleryDateGroup>,
+    grouping: String,
+    onGroupingChange: (String) -> Unit,
     viewModel: GalleryViewModel,
     modifier: Modifier = Modifier,
 ) {
-    if (groups.isEmpty()) {
-        Box(modifier = modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                Text(
-                    text = "No photos or videos indexed yet. Grant media access or tap Scan above.",
-                    modifier = Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = grouping == "DAY",
+                onClick = { onGroupingChange("DAY") },
+                label = { Text("By Day") },
+            )
+            FilterChip(
+                selected = grouping == "MONTH",
+                onClick = { onGroupingChange("MONTH") },
+                label = { Text("By Month") },
+            )
         }
-        return
-    }
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 110.dp),
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        groups.forEach { group ->
-            item(
-                key = "hdr_${group.dateLabel}",
-                span = { GridItemSpan(maxLineSpan) },
-            ) {
-                Text(
-                    text = group.dateLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-                )
-            }
-            items(group.items, key = { it.id }) { item ->
-                LaunchedEffect(item.id) {
-                    viewModel.prefetchThumbnail(item)
-                }
-                val thumbModel: Any = viewModel.cachedThumbnailFor(item) ?: item.contentUri
-                Box(
-                    modifier = Modifier
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable { viewModel.openMediaItem(item) },
-                ) {
-                    AsyncImage(
-                        model = thumbModel,
-                        contentDescription = item.fileName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
+        if (groups.isEmpty()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                    Text(
+                        text = "No photos or videos indexed yet. Grant media access or tap Scan above.",
+                        modifier = Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
-                    if (item.category == MediaCategory.VIDEO) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayCircle,
-                            contentDescription = "Video",
-                            tint = Color.White,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .size(32.dp),
-                        )
+                }
+            }
+            return@Column
+        }
+
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 110.dp),
+            modifier = Modifier.weight(1f).fillMaxSize(),
+            contentPadding = PaddingValues(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            groups.forEach { group ->
+                item(
+                    key = "hdr_${group.dateLabel}",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
+                    Text(
+                        text = group.dateLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                    )
+                }
+                items(group.items, key = { it.id }) { item ->
+                    LaunchedEffect(item.id) {
+                        viewModel.prefetchThumbnail(item)
                     }
-                    if (item.status == FileStatus.UPLOADED) {
-                        Icon(
-                            imageVector = Icons.Rounded.CloudDone,
-                            contentDescription = "Backed up",
-                            tint = Color.White,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(4.dp)
-                                .size(18.dp),
+                    val thumbModel: Any = viewModel.cachedThumbnailFor(item) ?: item.contentUri
+                    Box(
+                        modifier = Modifier
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { viewModel.openMediaItem(item) },
+                    ) {
+                        AsyncImage(
+                            model = thumbModel,
+                            contentDescription = item.fileName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
                         )
+                        if (item.category == MediaCategory.VIDEO) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayCircle,
+                                contentDescription = "Video",
+                                tint = Color.White,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(32.dp),
+                            )
+                        }
+                        if (!item.encryptionMetadata.isNullOrBlank()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Encrypted",
+                                tint = Color(0xFFFFD84D),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(4.dp)
+                                    .size(15.dp),
+                            )
+                        }
+                        if (item.status == FileStatus.UPLOADED) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(4.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color.Black.copy(alpha = 0.62f))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                            ) {
+                                Text(
+                                    text = viewModel.sourceBadgeFor(item),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDone,
+                                contentDescription = "Backed up",
+                                tint = Color(0xFF2CE3F5),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(4.dp)
+                                    .size(16.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -266,6 +318,7 @@ private fun PhotoVideoGrid(
 private fun DocumentsAndFilesTab(
     documents: List<FileRecordEntity>,
     allFiles: List<FileRecordEntity>,
+    sourceBadgeFor: (FileRecordEntity) -> String,
     onOpenRecord: (FileRecordEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -359,12 +412,21 @@ private fun DocumentsAndFilesTab(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 val folder = item.bucketName ?: item.relativePath ?: "Device"
+                                val badge = sourceBadgeFor(item)
                                 Text(
-                                    text = "${Formatter.formatFileSize(context, item.sizeBytes)} • ${item.category.name} • $folder",
+                                    text = "${Formatter.formatFileSize(context, item.sizeBytes)} • $badge • $folder",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (!item.encryptionMetadata.isNullOrBlank()) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = "Encrypted",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                             if (item.status == FileStatus.UPLOADED) {

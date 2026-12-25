@@ -5,7 +5,9 @@ import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -23,6 +26,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,13 +43,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
+import com.cloudvault.app.domain.model.AccountStatus
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -59,6 +66,7 @@ fun AccountsDialog(
     val activity = context as? Activity
     var editingCapAccount by remember { mutableStateOf<BackendAccountEntity?>(null) }
     var showGuide by remember { mutableStateOf(false) }
+    var showByoRefreshDialog by remember { mutableStateOf(false) }
 
     val consentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
@@ -98,6 +106,16 @@ fun AccountsDialog(
         )
     }
 
+    if (showByoRefreshDialog) {
+        ByoDriveTokenDialog(
+            onSave = { email, clientId, secret, refreshToken ->
+                viewModel.linkByoDriveRefreshAccount(email, clientId, secret, refreshToken)
+                showByoRefreshDialog = false
+            },
+            onDismiss = { showByoRefreshDialog = false },
+        )
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Manage Storage Accounts") },
@@ -106,6 +124,25 @@ fun AccountsDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (state.drivePoolSummary.accountCount > 0) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "Google Drive Pool (${state.drivePoolSummary.accountCount} accounts)",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "Free: ${Formatter.formatFileSize(context, state.drivePoolSummary.freeBytes)} • Used: ${Formatter.formatFileSize(context, state.drivePoolSummary.usedBytes)} (${(state.drivePoolSummary.utilizationRatio * 100).toInt()}%)",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
@@ -117,6 +154,9 @@ fun AccountsDialog(
                     ) {
                         Text("+ Google Drive")
                     }
+                    OutlinedButton(onClick = { showByoRefreshDialog = true }) {
+                        Text("+ BYO Token")
+                    }
                     OutlinedButton(onClick = onOpenTelegramSetup) {
                         Text("+ Telegram")
                     }
@@ -124,7 +164,7 @@ fun AccountsDialog(
                         onClick = { viewModel.refreshAllQuotas() },
                         enabled = !state.isBusy,
                     ) {
-                        Text("Sync Quotas")
+                        Text("Sync & Health")
                     }
                     TextButton(onClick = { showGuide = !showGuide }) {
                         Text(if (showGuide) "Hide Steps" else "How to Connect?")
@@ -146,18 +186,14 @@ fun AccountsDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (showGuide) {
-                        item {
-                            GoogleDriveGuideCard()
-                        }
-                        item {
-                            TelegramGuideCard()
-                        }
+                        item { GoogleDriveGuideCard() }
+                        item { TelegramGuideCard() }
                     }
 
                     if (state.accounts.isEmpty() && !showGuide) {
                         item {
                             Text(
-                                text = "No accounts added yet. Tap '+ Google Drive', '+ Telegram', or 'How to Connect?' for step-by-step help.",
+                                text = "No accounts added yet. Tap '+ Google Drive', '+ BYO Token', '+ Telegram', or 'How to Connect?' for step-by-step help.",
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
@@ -179,10 +215,16 @@ fun AccountsDialog(
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                             )
-                                            Text(
-                                                text = "${account.backendType.name} • ${account.accountIdentifier}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = "${account.backendType.name} • ${account.accountIdentifier}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                )
+                                                AccountStatusBadge(account.status)
+                                            }
                                         }
                                         Switch(
                                             checked = account.isEnabled,
@@ -232,6 +274,81 @@ fun AccountsDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Done")
+            }
+        },
+    )
+}
+
+@Composable
+fun AccountStatusBadge(status: AccountStatus) {
+    val (bg, fg) = when (status) {
+        AccountStatus.ACTIVE -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        AccountStatus.RATE_LIMITED -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        AccountStatus.AUTH_EXPIRED -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+    ) {
+        Text(
+            text = status.name,
+            style = MaterialTheme.typography.labelSmall,
+            color = fg,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+private fun ByoDriveTokenDialog(
+    onSave: (email: String, clientId: String, secret: String, refreshToken: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var email by remember { mutableStateOf("") }
+    var clientId by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf("") }
+    var refreshToken by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Link BYO Google Drive Account") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Credentials are encrypted at rest with Android Keystore AES-256-GCM.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Google Email") }, singleLine = true)
+                OutlinedTextField(value = clientId, onValueChange = { clientId = it }, label = { Text("OAuth Client ID (optional)") }, singleLine = true)
+                OutlinedTextField(
+                    value = secret,
+                    onValueChange = { secret = it },
+                    label = { Text("OAuth Client Secret (optional)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = refreshToken,
+                    onValueChange = { refreshToken = it },
+                    label = { Text("OAuth Refresh Token") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(email, clientId, secret, refreshToken) },
+                enabled = email.isNotBlank() && refreshToken.isNotBlank(),
+            ) {
+                Text("Link")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
             }
         },
     )

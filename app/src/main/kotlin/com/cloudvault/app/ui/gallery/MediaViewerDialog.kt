@@ -12,9 +12,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,27 +29,41 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.domain.model.ByteRange
 import com.cloudvault.app.domain.model.MediaCategory
+import com.cloudvault.app.playback.CloudRangeDataSource
+import java.io.InputStream
 
 sealed interface ViewerState {
     data object Closed : ViewerState
     data class Downloading(val record: FileRecordEntity, val progressFraction: Float) : ViewerState
-    data class Open(val record: FileRecordEntity, val uri: Uri, val fromCloudCache: Boolean) : ViewerState
+    data class Open(
+        val record: FileRecordEntity,
+        val uri: Uri,
+        val fromCloudCache: Boolean,
+        val sourceBadge: String = "Local",
+        val rangeStreamProvider: (suspend (ByteRange) -> Result<InputStream>)? = null,
+    ) : ViewerState
     data class Error(val record: FileRecordEntity, val message: String) : ViewerState
 }
 
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun MediaViewerDialog(
     state: ViewerState,
@@ -71,7 +88,7 @@ fun MediaViewerDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.7f))
+                        .background(Color.Black.copy(alpha = 0.78f))
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -92,11 +109,40 @@ fun MediaViewerDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(title, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                         if (state is ViewerState.Open) {
-                            Text(
-                                text = if (state.fromCloudCache) "Restored from cloud cache" else "Local device copy",
-                                color = Color.LightGray,
-                                style = MaterialTheme.typography.labelSmall,
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFF008B9A))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = state.sourceBadge,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                if (!state.record.encryptionMetadata.isNullOrBlank()) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = "AES-256-GCM Encrypted",
+                                        tint = Color(0xFFFFD84D),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                                val resText = if (state.record.width != null && state.record.height != null) {
+                                    "${state.record.width}×${state.record.height}"
+                                } else {
+                                    null
+                                }
+                                if (resText != null) {
+                                    Text(resText, color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
                         }
                     }
                 }
@@ -113,7 +159,7 @@ fun MediaViewerDialog(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                CircularProgressIndicator(color = Color.White)
+                                CircularProgressIndicator(color = Color(0xFF2CE3F5))
                                 Text(
                                     text = "Fetching from cloud (${(state.progressFraction * 100).toInt()}%)...",
                                     color = Color.White,
@@ -129,7 +175,11 @@ fun MediaViewerDialog(
                         }
                         is ViewerState.Open -> {
                             when (state.record.category) {
-                                MediaCategory.VIDEO -> VideoPlayerSurface(uri = state.uri)
+                                MediaCategory.VIDEO -> VideoPlayerSurface(
+                                    uri = state.uri,
+                                    totalSizeBytes = state.record.sizeBytes,
+                                    rangeStreamProvider = state.rangeStreamProvider,
+                                )
                                 MediaCategory.IMAGE -> {
                                     AsyncImage(
                                         model = state.uri,
@@ -154,12 +204,27 @@ fun MediaViewerDialog(
     }
 }
 
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun VideoPlayerSurface(uri: Uri) {
+private fun VideoPlayerSurface(
+    uri: Uri,
+    totalSizeBytes: Long,
+    rangeStreamProvider: (suspend (ByteRange) -> Result<InputStream>)?,
+) {
     val context = LocalContext.current
-    val player = remember(uri) {
+    val player = remember(uri, rangeStreamProvider != null) {
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(uri))
+            if (rangeStreamProvider != null) {
+                val factory = CloudRangeDataSource.Factory(
+                    totalSizeBytes = totalSizeBytes,
+                    openStream = rangeStreamProvider,
+                )
+                val source = ProgressiveMediaSource.Factory(factory)
+                    .createMediaSource(MediaItem.fromUri(uri))
+                setMediaSource(source)
+            } else {
+                setMediaItem(MediaItem.fromUri(uri))
+            }
             prepare()
             playWhenReady = true
         }
@@ -184,4 +249,3 @@ private fun VideoPlayerSurface(uri: Uri) {
         modifier = Modifier.fillMaxSize(),
     )
 }
-

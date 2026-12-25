@@ -50,7 +50,8 @@ class StorageRouter @Inject constructor() {
                     .thenBy { it.id },
             ).firstOrNull()
 
-            RoutingStrategy.MOST_FREE_SPACE -> candidates.sortedWith(
+            RoutingStrategy.MOST_FREE_SPACE,
+            RoutingStrategy.SMART_TIERED -> candidates.sortedWith(
                 compareByDescending<BackendAccountEntity> { remainingEffectiveBytes(it) }
                     .thenBy { it.priority }
                     .thenBy { it.id },

@@ -6,12 +6,20 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.dao.FileRecordDao
+import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.data.media.MediaPlaybackResolver
 import com.cloudvault.app.data.media.MediaStoreObserverManager
 import com.cloudvault.app.data.media.ResolvedMediaSource
 import com.cloudvault.app.data.media.ThumbnailCacheManager
+import com.cloudvault.app.data.preferences.AppPreferences
+import com.cloudvault.app.domain.backend.BackendRegistry
+import com.cloudvault.app.domain.backend.RangeStreamCapable
+import com.cloudvault.app.domain.model.BackendType
+import com.cloudvault.app.domain.model.ByteRange
+import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.MediaCategory
 import com.cloudvault.app.playback.AudioPlaybackState
 import com.cloudvault.app.playback.AudioPlayerController
@@ -25,6 +33,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.InputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -40,6 +49,8 @@ data class GalleryUiState(
     val audioItems: List<FileRecordEntity> = emptyList(),
     val documentItems: List<FileRecordEntity> = emptyList(),
     val allFiles: List<FileRecordEntity> = emptyList(),
+    val accountsById: Map<Long, BackendAccountEntity> = emptyMap(),
+    val timelineGrouping: String = "DAY",
     val audioPlayback: AudioPlaybackState = AudioPlaybackState(),
 )
 
@@ -47,10 +58,13 @@ data class GalleryUiState(
 class GalleryViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     fileRecordDao: FileRecordDao,
+    backendAccountDao: BackendAccountDao,
+    private val backendRegistry: BackendRegistry,
     private val thumbnailCacheManager: ThumbnailCacheManager,
     private val mediaPlaybackResolver: MediaPlaybackResolver,
     private val audioPlayerController: AudioPlayerController,
     private val mediaStoreObserverManager: MediaStoreObserverManager,
+    private val appPreferences: AppPreferences,
 ) : ViewModel() {
 
     private val _viewerState = MutableStateFlow<ViewerState>(ViewerState.Closed)
@@ -68,16 +82,20 @@ class GalleryViewModel @Inject constructor(
                 MediaCategory.DOCUMENT,
             ),
         ),
+        backendAccountDao.observeAll(),
+        appPreferences.settings,
         audioPlayerController.state,
-    ) { items, playback ->
+    ) { items, accounts, settings, playback ->
         val visuals = items.filter { it.category == MediaCategory.IMAGE || it.category == MediaCategory.VIDEO }
         val audio = items.filter { it.category == MediaCategory.AUDIO }
         val docs = items.filter { it.category == MediaCategory.DOCUMENT }
         GalleryUiState(
-            visualGroups = groupByDate(visuals),
+            visualGroups = groupByDate(visuals, settings.timelineGrouping),
             audioItems = audio,
             documentItems = docs,
             allFiles = items,
+            accountsById = accounts.associateBy { it.id },
+            timelineGrouping = settings.timelineGrouping,
             audioPlayback = playback,
         )
     }.stateIn(
@@ -85,6 +103,29 @@ class GalleryViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = GalleryUiState(),
     )
+
+    fun sourceBadgeFor(record: FileRecordEntity): String {
+        val acc = record.targetAccountId?.let { uiState.value.accountsById[it] }
+        if (!record.localDeleted && record.status != FileStatus.UPLOADED) return "Local"
+        if (record.status == FileStatus.UPLOADED && acc != null) {
+            return when (acc.backendType) {
+                BackendType.GOOGLE_DRIVE -> "GDrive #${acc.priority + 1}"
+                BackendType.TELEGRAM -> "Telegram"
+                BackendType.FAKE -> "Cloud"
+            }
+        }
+        return when (record.primaryProvider) {
+            "GDRIVE_POOL" -> "GDrive Pool"
+            "TELEGRAM" -> "Telegram"
+            else -> if (record.localDeleted) "Cloud" else "Local"
+        }
+    }
+
+    fun setTimelineGrouping(grouping: String) {
+        viewModelScope.launch {
+            appPreferences.setTimelineGrouping(grouping)
+        }
+    }
 
     fun cachedThumbnailFor(record: FileRecordEntity): File? {
         return thumbnailCacheManager.getCachedThumbnailFile(record)
@@ -114,13 +155,44 @@ class GalleryViewModel @Inject constructor(
 
     fun openMediaItem(record: FileRecordEntity) {
         viewModelScope.launch {
+            val badge = sourceBadgeFor(record)
+            // Use direct HTTP Range streaming for unencrypted cloud videos on Google Drive
+            val acc = record.targetAccountId?.let { uiState.value.accountsById[it] }
+            if (record.category == MediaCategory.VIDEO &&
+                record.localDeleted &&
+                record.encryptionMetadata.isNullOrBlank() &&
+                record.remoteId != null &&
+                acc != null &&
+                acc.backendType == BackendType.GOOGLE_DRIVE
+            ) {
+                val backend = backendRegistry.getOrNull(acc.backendType)
+                if (backend is RangeStreamCapable) {
+                    val streamProvider: suspend (ByteRange) -> Result<InputStream> = { range ->
+                        backend.openRangeStream(acc, record.remoteId, record.remoteMetadata, range)
+                    }
+                    _viewerState.value = ViewerState.Open(
+                        record = record,
+                        uri = Uri.parse("cloudvault://drive/${record.remoteId}"),
+                        fromCloudCache = true,
+                        sourceBadge = badge,
+                        rangeStreamProvider = streamProvider,
+                    )
+                    return@launch
+                }
+            }
+
             _viewerState.value = ViewerState.Downloading(record, 0f)
             val resolved = mediaPlaybackResolver.resolveForPlayback(record) { done, total ->
                 val fraction = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
                 _viewerState.value = ViewerState.Downloading(record, fraction)
             }
             _viewerState.value = when (resolved) {
-                is ResolvedMediaSource.Ready -> ViewerState.Open(record, resolved.uri, resolved.isFromCloudCache)
+                is ResolvedMediaSource.Ready -> ViewerState.Open(
+                    record = record,
+                    uri = resolved.uri,
+                    fromCloudCache = resolved.isFromCloudCache,
+                    sourceBadge = if (resolved.isFromCloudCache) badge else "Local",
+                )
                 is ResolvedMediaSource.Error -> ViewerState.Error(record, resolved.message)
             }
         }
@@ -179,12 +251,15 @@ class GalleryViewModel @Inject constructor(
     fun skipNextAudio() = audioPlayerController.skipNext()
     fun skipPreviousAudio() = audioPlayerController.skipPrevious()
 
-    private fun groupByDate(items: List<FileRecordEntity>): List<GalleryDateGroup> {
+    private fun groupByDate(items: List<FileRecordEntity>, grouping: String): List<GalleryDateGroup> {
         val zone = ZoneId.systemDefault()
-        val formatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
+        val pattern = if (grouping == "MONTH") "MMMM yyyy" else "MMM d, yyyy"
+        val formatter = DateTimeFormatter.ofPattern(pattern)
         return items.groupBy { item ->
-            val epochSec = item.dateAddedSeconds.takeIf { it > 0L } ?: (item.createdAtMillis / 1000L)
-            Instant.ofEpochSecond(epochSec).atZone(zone).toLocalDate()
+            val takenMs = item.exifTakenAt?.takeIf { it > 0L }
+                ?: (item.dateAddedSeconds.takeIf { it > 0L }?.times(1000L) ?: item.createdAtMillis)
+            val date = Instant.ofEpochMilli(takenMs).atZone(zone).toLocalDate()
+            if (grouping == "MONTH") date.withDayOfMonth(1) else date
         }
             .entries
             .sortedByDescending { it.key }

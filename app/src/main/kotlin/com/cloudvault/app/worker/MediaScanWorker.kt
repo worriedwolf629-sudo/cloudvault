@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.cloudvault.app.data.local.dao.SyncQueueDao
+import com.cloudvault.app.data.media.ExifMetadataExtractor
 import com.cloudvault.app.data.media.MediaIndexer
 import com.cloudvault.app.data.media.MediaStoreQuerySource
 import com.cloudvault.app.util.PermissionHelper
@@ -16,6 +18,8 @@ class MediaScanWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val querySource: MediaStoreQuerySource,
     private val mediaIndexer: MediaIndexer,
+    private val exifMetadataExtractor: ExifMetadataExtractor,
+    private val syncQueueDao: SyncQueueDao,
     private val uploadScheduler: UploadScheduler,
 ) : CoroutineWorker(appContext, workerParams) {
 
@@ -25,9 +29,12 @@ class MediaScanWorker @AssistedInject constructor(
         }
 
         val discovered = querySource.queryAllMedia()
-        val summary = mediaIndexer.indexDiscoveredItems(discovered) { item ->
-            querySource.openInputStream(item)
-        }
+        val summary = mediaIndexer.indexDiscoveredItems(
+            items = discovered,
+            openStream = { item -> querySource.openInputStream(item) },
+            extractMetadata = { item -> exifMetadataExtractor.extract(item) },
+            syncQueueDao = syncQueueDao,
+        )
         if (summary.insertedCount > 0) {
             uploadScheduler.enqueueUploads()
         }

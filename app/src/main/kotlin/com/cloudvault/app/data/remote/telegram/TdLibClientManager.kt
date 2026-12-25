@@ -4,12 +4,15 @@ import android.content.Context
 import android.os.Build
 import android.util.Base64
 import com.cloudvault.app.BuildConfig
+import com.cloudvault.app.data.preferences.AppPreferences
 import com.cloudvault.app.data.security.CryptoManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
@@ -20,6 +23,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+data class TelegramChannelInfo(
+    val chatId: Long,
+    val title: String,
+)
 
 sealed interface TelegramAuthState {
     data object Uninitialized : TelegramAuthState
@@ -32,13 +40,14 @@ sealed interface TelegramAuthState {
 }
 
 /**
- * Manages the TDLib [Client] lifecycle, encrypted database key, auth state machine,
- * private channel creation, and file transfer tracking.
+ * Manages the TDLib [Client] lifecycle, encrypted database key, BYO API ID/Hash,
+ * auth state machine, private channel creation/selection, and file/range transfer tracking.
  */
 @Singleton
 class TdLibClientManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val cryptoManager: CryptoManager,
+    private val appPreferences: AppPreferences,
 ) {
     private val _authState = MutableStateFlow<TelegramAuthState>(TelegramAuthState.Uninitialized)
     val authState: StateFlow<TelegramAuthState> = _authState.asStateFlow()
@@ -46,13 +55,47 @@ class TdLibClientManager @Inject constructor(
     @Volatile
     private var client: Client? = null
 
+    @Volatile
+    private var activeApiId: Int = 0
+
+    @Volatile
+    private var activeApiHash: String = ""
+
     private val fileProgressListeners = ConcurrentHashMap<Int, suspend (Long, Long) -> Unit>()
     private val pendingOutgoingMessages = ConcurrentHashMap<Long, CompletableDeferred<TdApi.Message>>()
     private val pendingDownloads = ConcurrentHashMap<Int, CompletableDeferred<TdApi.File>>()
 
+    suspend fun saveCustomApiCredentials(apiId: Int, apiHash: String) {
+        require(apiId > 0) { "API ID must be a positive integer" }
+        require(apiHash.isNotBlank()) { "API Hash cannot be empty" }
+        appPreferences.setCustomTelegramCredentials(
+            apiId = apiId,
+            encryptedApiHash = cryptoManager.encrypt(apiHash.trim()),
+        )
+        activeApiId = apiId
+        activeApiHash = apiHash.trim()
+    }
+
+    private fun resolveEffectiveCredentials(): Pair<Int, String> {
+        if (activeApiId > 0 && activeApiHash.isNotBlank()) {
+            return activeApiId to activeApiHash
+        }
+        val prefs = runCatching { runBlocking { appPreferences.settings.first() } }.getOrNull()
+        val customId = prefs?.customTelegramApiId ?: 0
+        val customHash = prefs?.customTelegramApiHashEncrypted?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { cryptoManager.decrypt(it) }.getOrNull() }
+            .orEmpty()
+        val finalId = if (customId > 0) customId else BuildConfig.TELEGRAM_API_ID
+        val finalHash = customHash.ifBlank { BuildConfig.TELEGRAM_API_HASH }
+        activeApiId = finalId
+        activeApiHash = finalHash
+        return finalId to finalHash
+    }
+
     @Synchronized
     fun ensureStarted() {
-        if (BuildConfig.TELEGRAM_API_ID <= 0 || BuildConfig.TELEGRAM_API_HASH.isBlank()) {
+        val (apiId, apiHash) = resolveEffectiveCredentials()
+        if (apiId <= 0 || apiHash.isBlank()) {
             _authState.value = TelegramAuthState.NeedsApiKeys
             return
         }
@@ -92,6 +135,20 @@ class TdLibClientManager @Inject constructor(
     suspend fun logOut(): Result<Unit> = runCatching {
         sendSuspend<TdApi.Ok>(TdApi.LogOut())
         Unit
+    }
+
+    suspend fun listAvailableChannels(limit: Int = 50): Result<List<TelegramChannelInfo>> = runCatching {
+        ensureStarted()
+        val chats = sendSuspend<TdApi.Chats>(TdApi.GetChats(null, limit))
+        val results = mutableListOf<TelegramChannelInfo>()
+        for (chatId in chats.chatIds) {
+            val chat = runCatching { sendSuspend<TdApi.Chat>(TdApi.GetChat(chatId)) }.getOrNull() ?: continue
+            val supergroup = chat.type as? TdApi.ChatTypeSupergroup
+            if (supergroup != null && supergroup.isChannel) {
+                results += TelegramChannelInfo(chatId = chat.id, title = chat.title)
+            }
+        }
+        results
     }
 
     suspend fun createPrivateBackupChannel(title: String = "CloudVault Backup"): Result<Long> = runCatching {
@@ -150,6 +207,8 @@ class TdLibClientManager @Inject constructor(
         chatId: Long,
         messageId: Long,
         destination: File,
+        offsetBytes: Long = 0L,
+        limitBytes: Long = 0L,
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): Result<File> = runCatching {
         ensureStarted()
@@ -169,7 +228,7 @@ class TdLibClientManager @Inject constructor(
         pendingDownloads[doc.id] = deferred
         fileProgressListeners[doc.id] = onProgress
         try {
-            sendSuspend<TdApi.File>(TdApi.DownloadFile(doc.id, 16, 0L, 0L, false))
+            sendSuspend<TdApi.File>(TdApi.DownloadFile(doc.id, 16, offsetBytes, limitBytes, false))
             val completed = deferred.await()
             val downloadedPath = completed.local?.path
                 ?: throw IllegalStateException("TDLib download completed without local path")
@@ -199,8 +258,7 @@ class TdLibClientManager @Inject constructor(
                 val total = maxOf(file.size, file.expectedSize)
                 fileProgressListeners[file.id]?.let { listener ->
                     val transferred = if (file.remote?.isUploadingActive == true) uploaded else downloaded
-                    // Invoke safely without blocking TDLib callback thread deeply
-                    kotlinx.coroutines.runBlocking { listener(transferred, total) }
+                    runBlocking { listener(transferred, total) }
                 }
                 if (file.local?.isDownloadingCompleted == true) {
                     pendingDownloads.remove(file.id)?.complete(file)
@@ -220,6 +278,7 @@ class TdLibClientManager @Inject constructor(
     private fun handleAuthUpdate(state: TdApi.AuthorizationState) {
         when (state) {
             is TdApi.AuthorizationStateWaitTdlibParameters -> {
+                val (apiId, apiHash) = resolveEffectiveCredentials()
                 val tdRoot = File(context.filesDir, "tdlib").apply { mkdirs() }
                 val params = TdApi.SetTdlibParameters(
                     false,
@@ -230,8 +289,8 @@ class TdLibClientManager @Inject constructor(
                     true,
                     true,
                     false,
-                    BuildConfig.TELEGRAM_API_ID,
-                    BuildConfig.TELEGRAM_API_HASH,
+                    apiId,
+                    apiHash,
                     "en",
                     Build.MODEL ?: "Android",
                     Build.VERSION.RELEASE ?: "14",
@@ -284,7 +343,7 @@ class TdLibClientManager @Inject constructor(
 
     private suspend inline fun <reified T : TdApi.Object> sendSuspend(function: TdApi.Function<*>): T {
         val activeClient = client
-            ?: throw IllegalStateException("TDLib client not started. Configure TELEGRAM_API_ID and TELEGRAM_API_HASH.")
+            ?: throw IllegalStateException("TDLib client not started. Configure Telegram API ID and Hash.")
         return suspendCancellableCoroutine { cont ->
             activeClient.send(
                 function,
@@ -304,4 +363,3 @@ class TdLibClientManager @Inject constructor(
         }
     }
 }
-

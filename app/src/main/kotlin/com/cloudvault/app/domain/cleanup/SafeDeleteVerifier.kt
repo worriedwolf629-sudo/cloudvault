@@ -2,6 +2,8 @@ package com.cloudvault.app.domain.cleanup
 
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.data.security.PayloadCryptoEngine
+import com.cloudvault.app.data.security.PayloadKeyStore
 import com.cloudvault.app.domain.backend.BackendRegistry
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.util.Sha256Hasher
@@ -23,13 +25,25 @@ data class SafeDeletePlan(
 
 /**
  * Verifies that a local file has a matching, intact remote backup before local deletion
- * is ever permitted.
+ * is ever permitted. Transparently decrypts client-side AES-256-GCM payloads in strict mode.
  */
 @Singleton
-class SafeDeleteVerifier @Inject constructor(
+class SafeDeleteVerifier(
     private val backendAccountDao: BackendAccountDao,
     private val backendRegistry: BackendRegistry,
+    private val cryptoEngineProvider: (() -> PayloadCryptoEngine)? = null,
 ) {
+    @Inject
+    constructor(
+        backendAccountDao: BackendAccountDao,
+        backendRegistry: BackendRegistry,
+        payloadKeyStore: PayloadKeyStore,
+    ) : this(
+        backendAccountDao = backendAccountDao,
+        backendRegistry = backendRegistry,
+        cryptoEngineProvider = { payloadKeyStore.engine },
+    )
+
     suspend fun verifyRecord(
         record: FileRecordEntity,
         strictMode: Boolean,
@@ -50,10 +64,19 @@ class SafeDeleteVerifier @Inject constructor(
         }
         val accountId = record.targetAccountId
             ?: return DeleteVerificationResult.Rejected(record, "Missing target backend account")
-        if (record.sizeBytes <= 0L || record.remoteSizeBytes == null || record.remoteSizeBytes != record.sizeBytes) {
+
+        val isEncrypted = !record.encryptionMetadata.isNullOrBlank()
+        val expectedRemoteSize = if (isEncrypted) {
+            runCatching {
+                cryptoEngineProvider?.invoke()?.decodeMetadata(record.encryptionMetadata!!)?.encryptedSizeBytes
+            }.getOrNull() ?: record.remoteSizeBytes
+        } else {
+            record.sizeBytes
+        }
+        if (record.sizeBytes <= 0L || record.remoteSizeBytes == null || record.remoteSizeBytes != expectedRemoteSize) {
             return DeleteVerificationResult.Rejected(
                 record,
-                "Remote size (${record.remoteSizeBytes}) does not match local size (${record.sizeBytes})",
+                "Remote size (${record.remoteSizeBytes}) does not match expected size ($expectedRemoteSize)",
             )
         }
 
@@ -63,6 +86,7 @@ class SafeDeleteVerifier @Inject constructor(
         if (strictMode) {
             tempDir.mkdirs()
             val probeFile = File(tempDir, "verify_${record.id}_${System.nanoTime()}.tmp")
+            val decryptedFile = if (isEncrypted) File(tempDir, "verify_dec_${record.id}_${System.nanoTime()}.tmp") else null
             try {
                 val backend = backendRegistry.get(account.backendType)
                 val downloadResult = backend.download(
@@ -71,19 +95,32 @@ class SafeDeleteVerifier @Inject constructor(
                     remoteMetadata = record.remoteMetadata,
                     destination = probeFile,
                 )
-                val file = downloadResult.getOrElse { err ->
+                val downloaded = downloadResult.getOrElse { err ->
                     return DeleteVerificationResult.Rejected(
                         record,
                         "Strict mode download failed: ${err.message}",
                     )
                 }
-                if (file.length() != record.sizeBytes) {
+
+                val fileToVerify = if (isEncrypted && decryptedFile != null) {
+                    val engine = cryptoEngineProvider?.invoke()
+                        ?: return DeleteVerificationResult.Rejected(record, "Strict mode cannot decrypt without key")
+                    runCatching {
+                        engine.decryptFile(downloaded, decryptedFile, record.encryptionMetadata!!)
+                    }.getOrElse { err ->
+                        return DeleteVerificationResult.Rejected(record, "Strict mode decryption failed: ${err.message}")
+                    }
+                } else {
+                    downloaded
+                }
+
+                if (fileToVerify.length() != record.sizeBytes) {
                     return DeleteVerificationResult.Rejected(
                         record,
-                        "Strict mode size mismatch: remote=${file.length()}, expected=${record.sizeBytes}",
+                        "Strict mode size mismatch: remote=${fileToVerify.length()}, expected=${record.sizeBytes}",
                     )
                 }
-                val remoteSha = Sha256Hasher.hash(file)
+                val remoteSha = Sha256Hasher.hash(fileToVerify)
                 if (!remoteSha.equals(record.sha256, ignoreCase = true)) {
                     return DeleteVerificationResult.Rejected(
                         record,
@@ -92,6 +129,7 @@ class SafeDeleteVerifier @Inject constructor(
                 }
             } finally {
                 probeFile.delete()
+                decryptedFile?.delete()
             }
         }
 
@@ -132,4 +170,3 @@ class SafeDeleteVerifier @Inject constructor(
         return plan to deletedCount
     }
 }
-

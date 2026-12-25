@@ -3,8 +3,12 @@ package com.cloudvault.app.data.remote.telegram
 import android.content.Context
 import android.net.Uri
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
+import com.cloudvault.app.domain.backend.RangeStreamCapable
 import com.cloudvault.app.domain.backend.StorageBackend
+import com.cloudvault.app.domain.model.AccountStatus
 import com.cloudvault.app.domain.model.BackendType
+import com.cloudvault.app.domain.model.ByteRange
+import com.cloudvault.app.domain.model.ProviderHealthStatus
 import com.cloudvault.app.domain.model.StorageQuota
 import com.cloudvault.app.domain.model.UploadProgress
 import com.cloudvault.app.domain.model.UploadRequest
@@ -17,20 +21,22 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
+import java.io.RandomAccessFile
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * Telegram [StorageBackend] powered by TDLib.
  * Splits files over ~1.9 GiB into sequential parts, checkpoints completed parts for resume,
- * throttles calls, and retries transient/FLOOD_WAIT errors with exponential backoff.
+ * throttles calls, retries transient/FLOOD_WAIT errors with exponential backoff, and supports
+ * byte-range streaming downloads.
  */
 @Singleton
 class TelegramStorageBackend @Inject constructor(
     @ApplicationContext private val context: Context,
     private val tdLib: TdLibClientManager,
     private val chunker: FileChunker,
-) : StorageBackend {
+) : StorageBackend, RangeStreamCapable {
 
     override val backendType: BackendType = BackendType.TELEGRAM
 
@@ -190,6 +196,73 @@ class TelegramStorageBackend @Inject constructor(
         }
     }
 
+    override suspend fun openRangeStream(
+        account: BackendAccountEntity,
+        remoteId: String,
+        remoteMetadata: String?,
+        byteRange: ByteRange?,
+    ): Result<InputStream> = runCatching {
+        val tempFile = File.createTempFile("tg_range_", ".bin", context.cacheDir)
+        download(account, remoteId, remoteMetadata, tempFile).getOrThrow()
+        if (byteRange == null) {
+            return@runCatching object : FileInputStream(tempFile) {
+                override fun close() {
+                    try {
+                        super.close()
+                    } finally {
+                        tempFile.delete()
+                    }
+                }
+            }
+        }
+        val raf = RandomAccessFile(tempFile, "r")
+        raf.seek(byteRange.start.coerceAtMost(tempFile.length()))
+        val maxBytes = byteRange.endInclusive?.let { (it - byteRange.start + 1L).coerceAtLeast(0L) } ?: Long.MAX_VALUE
+        var remaining = maxBytes
+        object : InputStream() {
+            override fun read(): Int {
+                if (remaining <= 0L) return -1
+                val b = raf.read()
+                if (b != -1) remaining--
+                return b
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (remaining <= 0L) return -1
+                val toRead = minOf(len.toLong(), remaining).toInt()
+                val n = raf.read(b, off, toRead)
+                if (n > 0) remaining -= n.toLong()
+                return n
+            }
+
+            override fun close() {
+                try {
+                    raf.close()
+                } finally {
+                    tempFile.delete()
+                }
+            }
+        }
+    }
+
+    override suspend fun checkHealth(account: BackendAccountEntity): Result<ProviderHealthStatus> {
+        val auth = tdLib.authState.value
+        val healthy = auth is TelegramAuthState.Ready && account.channelId != null
+        val status = when {
+            auth is TelegramAuthState.NeedsApiKeys || auth is TelegramAuthState.WaitPhoneNumber -> AccountStatus.AUTH_EXPIRED
+            auth is TelegramAuthState.Error && auth.message.contains("FLOOD_WAIT", ignoreCase = true) -> AccountStatus.RATE_LIMITED
+            healthy -> AccountStatus.ACTIVE
+            else -> account.status
+        }
+        return Result.success(
+            ProviderHealthStatus(
+                isHealthy = healthy,
+                status = status,
+                message = auth::class.simpleName,
+            ),
+        )
+    }
+
     override suspend fun delete(
         account: BackendAccountEntity,
         remoteId: String,
@@ -243,4 +316,3 @@ class TelegramStorageBackend @Inject constructor(
         const val INTER_PART_THROTTLE_MS = 500L
     }
 }
-

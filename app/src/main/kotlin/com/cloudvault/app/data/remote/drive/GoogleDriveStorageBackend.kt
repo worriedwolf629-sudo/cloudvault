@@ -3,8 +3,12 @@ package com.cloudvault.app.data.remote.drive
 import android.content.Context
 import android.net.Uri
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
+import com.cloudvault.app.domain.backend.RangeStreamCapable
 import com.cloudvault.app.domain.backend.StorageBackend
+import com.cloudvault.app.domain.model.AccountStatus
 import com.cloudvault.app.domain.model.BackendType
+import com.cloudvault.app.domain.model.ByteRange
+import com.cloudvault.app.domain.model.ProviderHealthStatus
 import com.cloudvault.app.domain.model.StorageQuota
 import com.cloudvault.app.domain.model.UploadProgress
 import com.cloudvault.app.domain.model.UploadRequest
@@ -25,7 +29,7 @@ class GoogleDriveStorageBackend @Inject constructor(
     @ApplicationContext private val context: Context,
     private val authManager: GoogleDriveAuthManager,
     private val driveClient: GoogleDriveRestClient,
-) : StorageBackend {
+) : StorageBackend, RangeStreamCapable {
 
     override val backendType: BackendType = BackendType.GOOGLE_DRIVE
 
@@ -40,13 +44,19 @@ class GoogleDriveStorageBackend @Inject constructor(
             val accessToken = authManager.getFreshAccessToken(
                 email = account.accountIdentifier,
                 fallbackEncryptedToken = account.encryptedCredentials,
+                authMode = account.authMode,
             ).getOrThrow()
 
             val resumeState = request.existingResumeState?.let {
                 runCatching { json.decodeFromString<DriveUploadResumeState>(it) }.getOrNull()
             }
 
-            val folderId = resumeState?.folderId ?: driveClient.ensureAppFolder(accessToken)
+            val targetFolder = when {
+                request.isThumbnail -> "CloudVault/thumbnails"
+                request.isMetadataBackup -> "CloudVault/backups"
+                else -> "CloudVault"
+            }
+            val folderId = resumeState?.folderId ?: driveClient.ensureAppFolder(accessToken, targetFolder)
             val sessionUri = resumeState?.sessionUri ?: driveClient.startResumableSession(
                 accessToken = accessToken,
                 fileName = request.fileName,
@@ -125,6 +135,7 @@ class GoogleDriveStorageBackend @Inject constructor(
             val accessToken = authManager.getFreshAccessToken(
                 email = account.accountIdentifier,
                 fallbackEncryptedToken = account.encryptedCredentials,
+                authMode = account.authMode,
             ).getOrThrow()
 
             var latestDone = 0L
@@ -143,6 +154,56 @@ class GoogleDriveStorageBackend @Inject constructor(
         }
     }
 
+    override suspend fun openRangeStream(
+        account: BackendAccountEntity,
+        remoteId: String,
+        remoteMetadata: String?,
+        byteRange: ByteRange?,
+    ): Result<InputStream> = withContext(Dispatchers.IO) {
+        runCatching {
+            val accessToken = authManager.getFreshAccessToken(
+                email = account.accountIdentifier,
+                fallbackEncryptedToken = account.encryptedCredentials,
+                authMode = account.authMode,
+            ).getOrThrow()
+            driveClient.openDownloadStream(accessToken, remoteId, byteRange)
+        }
+    }
+
+    override suspend fun checkHealth(account: BackendAccountEntity): Result<ProviderHealthStatus> =
+        withContext(Dispatchers.IO) {
+            val start = System.currentTimeMillis()
+            val quotaResult = getQuota(account)
+            quotaResult.fold(
+                onSuccess = { q ->
+                    Result.success(
+                        ProviderHealthStatus(
+                            isHealthy = true,
+                            status = AccountStatus.ACTIVE,
+                            message = "Free: ${q.freeBytes / (1024 * 1024)} MB",
+                            latencyMs = System.currentTimeMillis() - start,
+                        ),
+                    )
+                },
+                onFailure = { err ->
+                    val status = when {
+                        err is DriveApiException && err.isRateLimited -> AccountStatus.RATE_LIMITED
+                        err is DriveApiException && err.isAuthExpired -> AccountStatus.AUTH_EXPIRED
+                        err.message?.contains("authorization required", ignoreCase = true) == true -> AccountStatus.AUTH_EXPIRED
+                        else -> AccountStatus.AUTH_EXPIRED
+                    }
+                    Result.success(
+                        ProviderHealthStatus(
+                            isHealthy = false,
+                            status = status,
+                            message = err.message,
+                            latencyMs = System.currentTimeMillis() - start,
+                        ),
+                    )
+                },
+            )
+        }
+
     override suspend fun delete(
         account: BackendAccountEntity,
         remoteId: String,
@@ -152,6 +213,7 @@ class GoogleDriveStorageBackend @Inject constructor(
             val accessToken = authManager.getFreshAccessToken(
                 email = account.accountIdentifier,
                 fallbackEncryptedToken = account.encryptedCredentials,
+                authMode = account.authMode,
             ).getOrThrow()
             driveClient.deleteFile(accessToken, remoteId)
         }
@@ -162,6 +224,7 @@ class GoogleDriveStorageBackend @Inject constructor(
             val accessToken = authManager.getFreshAccessToken(
                 email = account.accountIdentifier,
                 fallbackEncryptedToken = account.encryptedCredentials,
+                authMode = account.authMode,
             ).getOrThrow()
 
             val about = driveClient.getAboutQuota(accessToken)
@@ -209,4 +272,3 @@ class GoogleDriveStorageBackend @Inject constructor(
         return total
     }
 }
-

@@ -3,7 +3,9 @@ package com.cloudvault.app.data.media
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.dao.FileRecordDao
 import com.cloudvault.app.data.local.dao.FolderRouteDao
+import com.cloudvault.app.data.local.dao.SyncQueueDao
 import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.data.local.entity.SyncQueueEntity
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.router.FolderRouteResolver
 import com.cloudvault.app.util.Sha256Hasher
@@ -28,6 +30,8 @@ class MediaIndexer @Inject constructor(
     suspend fun indexDiscoveredItems(
         items: List<DiscoveredMediaItem>,
         openStream: (DiscoveredMediaItem) -> InputStream?,
+        extractMetadata: (DiscoveredMediaItem) -> ExtractedMediaMetadata = { ExtractedMediaMetadata() },
+        syncQueueDao: SyncQueueDao? = null,
     ): MediaScanSummary {
         folderRouteDao.insertAllIgnore(folderRouteResolver.defaultRoutes())
         val routes = folderRouteDao.getAll()
@@ -65,6 +69,8 @@ class MediaIndexer @Inject constructor(
                 continue
             }
 
+            val meta = runCatching { extractMetadata(item) }.getOrDefault(ExtractedMediaMetadata())
+
             val preferredAccountId = matchedRoute?.preferredAccountId
                 ?: matchedRoute?.preferredBackendType?.let { preferredType ->
                     accounts.firstOrNull {
@@ -87,10 +93,25 @@ class MediaIndexer @Inject constructor(
                     dateModifiedSeconds = item.dateModifiedSeconds,
                     status = FileStatus.PENDING,
                     targetAccountId = preferredAccountId,
+                    width = meta.width,
+                    height = meta.height,
+                    durationMs = meta.durationMs,
+                    exifTakenAt = meta.exifTakenAt,
+                    exifLatitude = meta.exifLatitude,
+                    exifLongitude = meta.exifLongitude,
                 ),
             )
             if (rowId > 0L) {
                 inserted++
+                syncQueueDao?.insertIgnore(
+                    SyncQueueEntity(
+                        assetId = rowId,
+                        targetProvider = matchedRoute?.preferredBackendType?.name ?: "AUTO",
+                        retryCount = 0,
+                        nextRetryAt = 0L,
+                        priority = 0,
+                    ),
+                )
             } else {
                 duplicates++
             }
@@ -104,4 +125,3 @@ class MediaIndexer @Inject constructor(
         )
     }
 }
-

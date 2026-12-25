@@ -3,8 +3,10 @@ package com.cloudvault.app.domain.cleanup
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.data.security.PayloadCryptoEngine
 import com.cloudvault.app.domain.backend.BackendRegistry
 import com.cloudvault.app.domain.backend.FakeStorageBackend
+import com.cloudvault.app.domain.model.AccountStatus
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.MediaCategory
@@ -149,6 +151,55 @@ class SafeDeleteVerifierTest {
         assertTrue(plan.rejected.any { it.record.id == 11L })
         assertTrue(plan.rejected.any { it.record.id == 12L })
     }
+
+    @Test
+    fun encryptedFileVerification_checksCipherSizeAndDecryptedSha256() = runTest {
+        val backend = FakeStorageBackend()
+        val key = ByteArray(32) { (it + 11).toByte() }
+        val engine = PayloadCryptoEngine { key }
+
+        val plainBytes = "encrypted-safe-delete-check-bytes".toByteArray()
+        val plainSha = Sha256Hasher.hash(ByteArrayInputStream(plainBytes))
+        val plainFile = tempFolder.newFile("plain.jpg").apply { writeBytes(plainBytes) }
+        val encFile = tempFolder.newFile("plain.enc")
+        val meta = engine.encryptFile(plainFile, encFile)
+        val encMetaJson = engine.encodeMetadata(meta)
+        val encBytes = encFile.readBytes()
+
+        val tamperedEnc = encBytes.copyOf().also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 0xFF).toByte() }
+        backend.putObject(1L, "enc-good", encBytes, "cipher-sha")
+        backend.putObject(1L, "enc-tampered", tamperedEnc, "bad-sha")
+
+        val verifier = SafeDeleteVerifier(
+            backendAccountDao = SingleAccountDao(account),
+            backendRegistry = BackendRegistry(mapOf(BackendType.FAKE to backend)),
+            cryptoEngineProvider = { engine },
+        )
+
+        val validRecord = makeRecord(
+            id = 20L,
+            remoteId = "enc-good",
+            sizeBytes = plainBytes.size.toLong(),
+            remoteSizeBytes = meta.encryptedSizeBytes,
+            sha256 = plainSha,
+        ).copy(encryptionIv = meta.baseNonceB64, encryptionMetadata = encMetaJson)
+
+        val wrongSizeRecord = validRecord.copy(id = 21L, remoteSizeBytes = meta.encryptedSizeBytes - 1L)
+        val tamperedRecord = validRecord.copy(id = 22L, remoteId = "enc-tampered")
+
+        val (plan, deleted) = verifier.executeVerifiedDeletes(
+            candidates = listOf(validRecord, wrongSizeRecord, tamperedRecord),
+            strictMode = true,
+            tempDir = File(tempFolder.root, "enc_verify"),
+            deleteHandler = { it.size },
+        )
+
+        assertEquals(1, deleted)
+        assertEquals(listOf(20L), plan.verified.map { it.id })
+        assertEquals(2, plan.rejected.size)
+        assertTrue(plan.rejected.any { it.record.id == 21L })
+        assertTrue(plan.rejected.any { it.record.id == 22L })
+    }
 }
 
 private class SingleAccountDao(private val account: BackendAccountEntity) : BackendAccountDao {
@@ -162,5 +213,6 @@ private class SingleAccountDao(private val account: BackendAccountEntity) : Back
     override suspend fun deleteById(id: Long) {}
     override suspend fun updateQuota(id: Long, usedBytes: Long, totalBytes: Long, appUsedBytes: Long, syncedAt: Long) {}
     override suspend fun incrementUsage(id: Long, deltaBytes: Long) {}
+    override suspend fun updateStatus(id: Long, status: AccountStatus, rateLimitedUntilMillis: Long?) {}
 }
 

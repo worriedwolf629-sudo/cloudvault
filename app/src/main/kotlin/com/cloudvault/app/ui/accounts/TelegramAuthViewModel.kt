@@ -6,6 +6,8 @@ import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.remote.telegram.TdLibClientManager
 import com.cloudvault.app.data.remote.telegram.TelegramAuthState
+import com.cloudvault.app.data.remote.telegram.TelegramChannelInfo
+import com.cloudvault.app.domain.model.AccountStatus
 import com.cloudvault.app.domain.model.BackendType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +22,7 @@ data class TelegramSetupUiState(
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val channelId: Long? = null,
+    val availableChannels: List<TelegramChannelInfo> = emptyList(),
 )
 
 @HiltViewModel
@@ -37,6 +40,7 @@ class TelegramAuthViewModel @Inject constructor(
                 _uiState.update { it.copy(authState = auth) }
                 if (auth is TelegramAuthState.Ready) {
                     ensureTelegramAccountAndChannel(auth)
+                    loadExistingChannels()
                 }
             }
         }
@@ -44,6 +48,25 @@ class TelegramAuthViewModel @Inject constructor(
 
     fun startTdLib() {
         tdLib.ensureStarted()
+    }
+
+    fun saveByoApiKeys(apiIdRaw: String, apiHash: String) {
+        val apiId = apiIdRaw.trim().toIntOrNull()
+        if (apiId == null || apiId <= 0 || apiHash.isBlank()) {
+            _uiState.update { it.copy(statusMessage = "Enter a valid numeric API ID and non-empty API Hash.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, statusMessage = null) }
+            runCatching {
+                tdLib.saveCustomApiCredentials(apiId, apiHash)
+                tdLib.ensureStarted()
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false, statusMessage = err.message) }
+            }.onSuccess {
+                _uiState.update { it.copy(isBusy = false, statusMessage = "API credentials saved (encrypted). Connecting...") }
+            }
+        }
     }
 
     fun submitPhone(phone: String) {
@@ -88,6 +111,24 @@ class TelegramAuthViewModel @Inject constructor(
         }
     }
 
+    fun selectVaultChannel(channel: TelegramChannelInfo) {
+        viewModelScope.launch {
+            val existing = backendAccountDao.getByType(BackendType.TELEGRAM).firstOrNull() ?: return@launch
+            backendAccountDao.update(existing.copy(channelId = channel.chatId))
+            _uiState.update {
+                it.copy(
+                    channelId = channel.chatId,
+                    statusMessage = "Selected vault channel: ${channel.title}",
+                )
+            }
+        }
+    }
+
+    private suspend fun loadExistingChannels() {
+        val channels = tdLib.listAvailableChannels().getOrDefault(emptyList())
+        _uiState.update { it.copy(availableChannels = channels) }
+    }
+
     private suspend fun ensureTelegramAccountAndChannel(ready: TelegramAuthState.Ready) {
         val existing = backendAccountDao.getByType(BackendType.TELEGRAM).firstOrNull()
         if (existing?.channelId != null) {
@@ -105,6 +146,8 @@ class TelegramAuthViewModel @Inject constructor(
             accountIdentifier = "tg-${ready.userId}",
             isAuthenticated = true,
             isEnabled = true,
+            status = AccountStatus.ACTIVE,
+            authMode = BackendAccountEntity.AUTH_MODE_TDLIB_SESSION,
             channelId = channelId ?: existing.channelId,
         ) ?: BackendAccountEntity(
             backendType = BackendType.TELEGRAM,
@@ -115,6 +158,8 @@ class TelegramAuthViewModel @Inject constructor(
             isAuthenticated = true,
             capBytes = null,
             totalBytes = Long.MAX_VALUE,
+            status = AccountStatus.ACTIVE,
+            authMode = BackendAccountEntity.AUTH_MODE_TDLIB_SESSION,
             channelId = channelId,
         )
         backendAccountDao.upsert(account)
@@ -127,4 +172,3 @@ class TelegramAuthViewModel @Inject constructor(
         }
     }
 }
-

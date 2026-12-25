@@ -9,8 +9,12 @@ import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.remote.drive.DriveAuthStepResult
 import com.cloudvault.app.data.remote.drive.GoogleDriveAuthManager
+import com.cloudvault.app.data.remote.drive.GoogleDrivePoolAdapter
 import com.cloudvault.app.domain.backend.BackendRegistry
+import com.cloudvault.app.domain.model.AccountStatus
 import com.cloudvault.app.domain.model.BackendType
+import com.cloudvault.app.domain.router.DrivePoolQuotaSummary
+import com.cloudvault.app.domain.router.HybridStorageRouter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,6 +32,7 @@ data class PendingDriveConsent(
 
 data class AccountsUiState(
     val accounts: List<BackendAccountEntity> = emptyList(),
+    val drivePoolSummary: DrivePoolQuotaSummary = DrivePoolQuotaSummary(0, 0L, 0L, 0L, 0L, 0.0),
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val pendingDriveConsent: PendingDriveConsent? = null,
@@ -37,6 +42,8 @@ data class AccountsUiState(
 class AccountsViewModel @Inject constructor(
     private val backendAccountDao: BackendAccountDao,
     private val driveAuthManager: GoogleDriveAuthManager,
+    private val drivePoolAdapter: GoogleDrivePoolAdapter,
+    private val hybridStorageRouter: HybridStorageRouter,
     private val backendRegistry: BackendRegistry,
 ) : ViewModel() {
 
@@ -52,6 +59,7 @@ class AccountsViewModel @Inject constructor(
     ) { accounts, isBusy, msg, pendingConsent ->
         AccountsUiState(
             accounts = accounts,
+            drivePoolSummary = hybridStorageRouter.computeDrivePoolSummary(accounts),
             isBusy = isBusy,
             statusMessage = msg,
             pendingDriveConsent = pendingConsent,
@@ -87,6 +95,33 @@ class AccountsViewModel @Inject constructor(
                     busy.value = false
                 }
             }
+        }
+    }
+
+    fun linkByoDriveRefreshAccount(
+        email: String,
+        clientId: String,
+        clientSecret: String,
+        refreshToken: String,
+    ) {
+        viewModelScope.launch {
+            busy.value = true
+            val res = drivePoolAdapter.authenticate(
+                mapOf(
+                    "email" to email,
+                    "clientId" to clientId,
+                    "clientSecret" to clientSecret,
+                    "refreshToken" to refreshToken,
+                ),
+            )
+            message.value = res.fold(
+                onSuccess = {
+                    runCatching { drivePoolAdapter.healthCheck() }
+                    "Linked BYO Google Drive account: $email"
+                },
+                onFailure = { err -> err.message ?: "Failed to link BYO Drive account" },
+            )
+            busy.value = false
         }
     }
 
@@ -135,6 +170,8 @@ class AccountsViewModel @Inject constructor(
             displayName = displayName,
             isAuthenticated = true,
             isEnabled = true,
+            status = AccountStatus.ACTIVE,
+            rateLimitedUntilMillis = null,
             encryptedCredentials = encrypted,
         ) ?: BackendAccountEntity(
             backendType = BackendType.GOOGLE_DRIVE,
@@ -146,6 +183,8 @@ class AccountsViewModel @Inject constructor(
             capBytes = BackendAccountEntity.DEFAULT_DRIVE_CAP_BYTES,
             totalBytes = 15L * 1024L * 1024L * 1024L,
             encryptedCredentials = encrypted,
+            status = AccountStatus.ACTIVE,
+            authMode = BackendAccountEntity.AUTH_MODE_CREDENTIAL_MANAGER,
         )
 
         val id = backendAccountDao.upsert(account)
@@ -160,7 +199,8 @@ class AccountsViewModel @Inject constructor(
             busy.value = true
             val accounts = backendAccountDao.getAll()
             accounts.filter { it.isAuthenticated }.forEach { syncSingleAccountQuota(it) }
-            message.value = "Account quotas synced"
+            runCatching { drivePoolAdapter.healthCheck() }
+            message.value = "Account quotas & health synced"
             busy.value = false
         }
     }
@@ -175,6 +215,7 @@ class AccountsViewModel @Inject constructor(
                 appUsedBytes = account.appUsedBytes,
                 syncedAt = System.currentTimeMillis(),
             )
+            backendAccountDao.updateStatus(account.id, AccountStatus.ACTIVE, null)
         }
     }
 
@@ -218,4 +259,3 @@ class AccountsViewModel @Inject constructor(
         }
     }
 }
-

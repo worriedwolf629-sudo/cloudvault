@@ -30,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cloudvault.app.domain.model.FileStatus
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -47,16 +50,16 @@ fun QueueScreen(
     ) {
         item {
             Text(
-                text = "Upload Queue",
+                text = "Sync Queue & Activity",
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
             )
         }
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
                 ),
             ) {
                 Column(
@@ -64,22 +67,51 @@ fun QueueScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "Pending: ${state.pendingCount} • Uploading: ${state.uploadingCount} • Uploaded: ${state.uploadedCount} • Failed: ${state.failedCount}",
+                        text = "Pending: ${state.pendingCount} • Uploading: ${state.uploadingCount} • Synced: ${state.uploadedCount} • Failed: ${state.failedCount}",
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
+                    Text(
+                        text = "Status: ${if (state.isPaused) "PAUSED" else "ACTIVE"} • Max parallel uploads: ${state.maxConcurrentUploads}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    if (state.lastSnapshotAtMillis > 0L) {
+                        val timeLabel = Instant.ofEpochMilli(state.lastSnapshotAtMillis)
+                            .atZone(ZoneId.systemDefault())
+                            .format(DateTimeFormatter.ofPattern("MMM d, HH:mm"))
+                        Text(
+                            text = "Last encrypted DB snapshot: $timeLabel",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { viewModel.uploadNow() }) {
                             Text("Upload Now")
                         }
+                        OutlinedButton(onClick = { viewModel.togglePauseAll() }) {
+                            Text(if (state.isPaused) "Resume" else "Pause All")
+                        }
                         OutlinedButton(onClick = { viewModel.scanNow() }) {
                             Text("Scan Media")
+                        }
+                        OutlinedButton(onClick = { viewModel.backupSnapshotNow() }) {
+                            Text("Backup Index")
                         }
                         if (state.failedCount > 0) {
                             OutlinedButton(onClick = { viewModel.retryAllFailed() }) {
                                 Text("Retry Failed (${state.failedCount})")
                             }
                         }
+                    }
+                    state.statusMessage?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
                     }
                 }
             }
@@ -97,7 +129,11 @@ fun QueueScreen(
         } else {
             items(state.records, key = { it.id }) { item ->
                 val accountName = item.targetAccountId?.let { state.accountsById[it]?.displayName }
-                Card(modifier = Modifier.fillMaxWidth()) {
+                val queueMeta = state.queueEntriesByAssetId[item.id]
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -123,11 +159,26 @@ fun QueueScreen(
                             )
                         }
                         val folderLabel = item.bucketName ?: item.relativePath ?: "Device"
-                        val destText = accountName?.let { " • -> $it" }.orEmpty()
+                        val destText = accountName?.let { " • -> $it" }
+                            ?: queueMeta?.targetProvider?.takeIf { it != "AUTO" }?.let { " • -> $it" }
+                            .orEmpty()
                         Text(
                             text = "${Formatter.formatFileSize(context, item.sizeBytes)} • ${item.category.name} • $folderLabel$destText",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        if (queueMeta != null && queueMeta.retryCount > 0 && item.status != FileStatus.UPLOADED) {
+                            val nextRetryLabel = if (queueMeta.nextRetryAt > System.currentTimeMillis()) {
+                                val secLeft = ((queueMeta.nextRetryAt - System.currentTimeMillis()) / 1000L).coerceAtLeast(1L)
+                                " • next retry in ${secLeft}s"
+                            } else {
+                                " • ready to retry"
+                            }
+                            Text(
+                                text = "Attempts: ${queueMeta.retryCount}$nextRetryLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         if (item.status == FileStatus.UPLOADING && item.sizeBytes > 0L) {
                             val pct = ((item.bytesUploaded * 100L) / item.sizeBytes).toInt().coerceIn(0, 100)
                             LinearProgressIndicator(
@@ -150,7 +201,7 @@ fun QueueScreen(
                                 )
                             }
                             TextButton(onClick = { viewModel.retryRecord(item.id) }) {
-                                Text("Retry")
+                                Text("Retry Now")
                             }
                         }
                     }

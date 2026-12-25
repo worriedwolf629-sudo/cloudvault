@@ -6,6 +6,7 @@ import com.cloudvault.app.data.local.dao.FolderRouteDao
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.data.local.entity.FolderRouteEntity
+import com.cloudvault.app.domain.model.AccountStatus
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.MediaCategory
@@ -114,6 +115,7 @@ private class InMemoryFileRecordDao : FileRecordDao {
     fun snapshot(): List<FileRecordEntity> = rows.value
 
     override fun observeAll(): Flow<List<FileRecordEntity>> = rows
+    override suspend fun getAll(): List<FileRecordEntity> = rows.value
     override fun observeByStatuses(statuses: List<FileStatus>) = rows.map { it.filter { r -> r.status in statuses } }
     override suspend fun getPendingOrFailed() = rows.value.filter { it.status == FileStatus.PENDING || it.status == FileStatus.FAILED }
     override fun observeByCategories(categories: List<MediaCategory>) = rows.map { it.filter { r -> r.category in categories } }
@@ -132,6 +134,18 @@ private class InMemoryFileRecordDao : FileRecordDao {
     override suspend fun updateProgress(id: Long, status: FileStatus, bytesUploaded: Long, updatedAt: Long) {}
     override suspend fun updateResumeState(id: Long, resumeStateJson: String?, updatedAt: Long) {}
     override suspend fun markUploaded(id: Long, accountId: Long, remoteId: String, remoteMetadata: String?, remoteSizeBytes: Long?, updatedAt: Long) {}
+    override suspend fun markUploadedWithMeta(
+        id: Long,
+        accountId: Long,
+        primaryProvider: String?,
+        remoteId: String,
+        remoteMetadata: String?,
+        remoteSizeBytes: Long?,
+        encryptionIv: String?,
+        encryptionMetadata: String?,
+        updatedAt: Long,
+    ) {}
+    override suspend fun updateThumbnailRemote(id: Long, remoteRef: String, accountId: Long, updatedAt: Long) {}
     override suspend fun markFailed(id: Long, error: String?, updatedAt: Long) {}
     override suspend fun resetToPending(id: Long, updatedAt: Long) {}
     override suspend fun markLocalDeleted(id: Long, updatedAt: Long) {}
@@ -167,5 +181,6 @@ private class InMemoryBackendAccountDao(initial: List<BackendAccountEntity>) : B
     override suspend fun deleteById(id: Long) {}
     override suspend fun updateQuota(id: Long, usedBytes: Long, totalBytes: Long, appUsedBytes: Long, syncedAt: Long) {}
     override suspend fun incrementUsage(id: Long, deltaBytes: Long) {}
+    override suspend fun updateStatus(id: Long, status: AccountStatus, rateLimitedUntilMillis: Long?) {}
 }
 

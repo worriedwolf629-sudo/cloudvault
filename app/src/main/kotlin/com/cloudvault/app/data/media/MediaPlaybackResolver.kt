@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.data.security.PayloadCryptoEngine
+import com.cloudvault.app.data.security.PayloadKeyStore
 import com.cloudvault.app.domain.backend.BackendRegistry
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -25,6 +27,7 @@ class MediaPlaybackResolver @Inject constructor(
     @ApplicationContext private val context: Context,
     backendAccountDao: BackendAccountDao,
     backendRegistry: BackendRegistry,
+    payloadKeyStore: PayloadKeyStore,
 ) {
     private val core = MediaFileFetcher(
         cacheRoot = File(context.cacheDir, "media_cache"),
@@ -41,6 +44,7 @@ class MediaPlaybackResolver @Inject constructor(
                 }
             }.getOrDefault(false)
         },
+        cryptoEngine = payloadKeyStore.engine,
     )
 
     suspend fun resolveForPlayback(
@@ -59,13 +63,14 @@ class MediaPlaybackResolver @Inject constructor(
 }
 
 /**
- * Pure JVM-testable media resolution & remote download fetcher.
+ * Pure JVM-testable media resolution, remote download fetcher, and transparent AES-256-GCM decryptor.
  */
 class MediaFileFetcher(
     private val cacheRoot: File,
     private val backendAccountDao: BackendAccountDao,
     private val backendRegistry: BackendRegistry,
     private val isContentUriReadable: (String) -> Boolean = { false },
+    private val cryptoEngine: PayloadCryptoEngine? = null,
 ) {
     suspend fun resolveFile(
         record: FileRecordEntity,
@@ -98,19 +103,40 @@ class MediaFileFetcher(
             ?: return ResolvedFileResult.Error("Storage account #$accountId no longer exists")
 
         val backend = backendRegistry.get(account.backendType)
+        val isEncrypted = !record.encryptionMetadata.isNullOrBlank()
+        val downloadTarget = if (isEncrypted) {
+            File(cacheRoot, "${record.sha256.take(16)}_$safeName.enc.tmp")
+        } else {
+            cachedFile
+        }
+
         val result = backend.download(
             account = account,
             remoteId = remoteId,
             remoteMetadata = record.remoteMetadata,
-            destination = cachedFile,
+            destination = downloadTarget,
             onProgress = { p -> onDownloadProgress(p.bytesTransferred, p.totalBytes) },
         )
 
         return result.fold(
-            onSuccess = { file ->
-                ResolvedFileResult.Ready(file, null, isFromCloudCache = true)
+            onSuccess = { downloadedFile ->
+                if (isEncrypted) {
+                    val engine = cryptoEngine
+                        ?: return ResolvedFileResult.Error("File is encrypted but no decryption key engine is available")
+                    runCatching {
+                        engine.decryptFile(downloadedFile, cachedFile, record.encryptionMetadata!!)
+                        downloadedFile.delete()
+                        ResolvedFileResult.Ready(cachedFile, null, isFromCloudCache = true)
+                    }.getOrElse { err ->
+                        downloadedFile.delete()
+                        ResolvedFileResult.Error("Decryption failed: ${err.message}")
+                    }
+                } else {
+                    ResolvedFileResult.Ready(downloadedFile, null, isFromCloudCache = true)
+                }
             },
             onFailure = { err ->
+                downloadTarget.delete()
                 ResolvedFileResult.Error(err.message ?: "Failed to download from ${account.backendType}")
             },
         )

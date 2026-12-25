@@ -2,16 +2,20 @@ package com.cloudvault.app.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cloudvault.app.data.backup.MetadataSnapshotManager
 import com.cloudvault.app.data.local.dao.FolderRouteDao
 import com.cloudvault.app.data.local.entity.FolderRouteEntity
 import com.cloudvault.app.data.media.MediaStoreObserverManager
 import com.cloudvault.app.data.preferences.AppPreferences
 import com.cloudvault.app.data.preferences.UserSettings
+import com.cloudvault.app.data.remote.drive.GoogleDriveAuthManager
+import com.cloudvault.app.data.security.PayloadKeyStore
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.RoutingStrategy
 import com.cloudvault.app.domain.router.FolderRouteResolver
 import com.cloudvault.app.worker.UploadScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -22,6 +26,7 @@ import javax.inject.Inject
 data class SettingsUiState(
     val userSettings: UserSettings = UserSettings(),
     val folderRoutes: List<FolderRouteEntity> = emptyList(),
+    val statusMessage: String? = null,
 )
 
 @HiltViewModel
@@ -31,7 +36,12 @@ class SettingsViewModel @Inject constructor(
     private val folderRouteResolver: FolderRouteResolver,
     private val mediaStoreObserverManager: MediaStoreObserverManager,
     private val uploadScheduler: UploadScheduler,
+    private val driveAuthManager: GoogleDriveAuthManager,
+    private val payloadKeyStore: PayloadKeyStore,
+    private val metadataSnapshotManager: MetadataSnapshotManager,
 ) : ViewModel() {
+
+    private val message = MutableStateFlow<String?>(null)
 
     init {
         viewModelScope.launch {
@@ -42,10 +52,12 @@ class SettingsViewModel @Inject constructor(
     val uiState: StateFlow<SettingsUiState> = combine(
         appPreferences.settings,
         folderRouteDao.observeAll(),
-    ) { settings, routes ->
+        message,
+    ) { settings, routes, msg ->
         SettingsUiState(
             userSettings = settings,
             folderRoutes = routes,
+            statusMessage = msg,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -55,6 +67,26 @@ class SettingsViewModel @Inject constructor(
 
     fun setRoutingStrategy(strategy: RoutingStrategy) {
         viewModelScope.launch { appPreferences.setRoutingStrategy(strategy) }
+    }
+
+    fun setTieredThresholdMb(mb: Int) {
+        viewModelScope.launch { appPreferences.setTieredThresholdMb(mb) }
+    }
+
+    fun setDriveOverflowPercent(percent: Int) {
+        viewModelScope.launch { appPreferences.setDriveOverflowPercent(percent) }
+    }
+
+    fun setMaxConcurrentUploads(count: Int) {
+        viewModelScope.launch { appPreferences.setMaxConcurrentUploads(count) }
+    }
+
+    fun setUploadThumbnailsToCloud(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setUploadThumbnailsToCloud(enabled) }
+    }
+
+    fun setAutoSnapshotEnabled(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setAutoSnapshotEnabled(enabled) }
     }
 
     fun setWifiOnly(enabled: Boolean) {
@@ -86,12 +118,46 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { appPreferences.setStrictDeleteVerification(enabled) }
     }
 
-    fun setEncryptionPlaceholderEnabled(enabled: Boolean) {
-        viewModelScope.launch { appPreferences.setEncryptionPlaceholderEnabled(enabled) }
+    fun setEncryptionEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            appPreferences.setEncryptionPlaceholderEnabled(enabled)
+            if (enabled) {
+                payloadKeyStore.getOrCreateDek()
+                message.value = "AES-256-GCM encryption enabled for new uploads."
+            }
+        }
     }
 
-    fun setCustomGoogleClientId(clientId: String) {
-        viewModelScope.launch { appPreferences.setCustomGoogleClientId(clientId) }
+    fun setEncryptionPassphrase(passphrase: String) {
+        viewModelScope.launch {
+            runCatching {
+                payloadKeyStore.deriveAndSaveFromPassphrase(passphrase)
+            }.onSuccess {
+                message.value = "Encryption key derived via PBKDF2 and stored in Android Keystore."
+            }.onFailure { err ->
+                message.value = err.message
+            }
+        }
+    }
+
+    fun setCustomGoogleCredentials(clientId: String, clientSecret: String) {
+        viewModelScope.launch {
+            appPreferences.setCustomGoogleClientId(clientId)
+            if (clientSecret.isNotBlank()) {
+                driveAuthManager.saveByoClientSecret(clientSecret)
+            }
+            message.value = "Google OAuth settings saved securely."
+        }
+    }
+
+    fun exportEncryptedSnapshot() {
+        viewModelScope.launch {
+            val res = metadataSnapshotManager.uploadEncryptedSnapshotToCloud()
+            message.value = res.fold(
+                onSuccess = { ref -> "Encrypted DB snapshot uploaded ($ref)" },
+                onFailure = { err -> "Snapshot export failed: ${err.message}" },
+            )
+        }
     }
 
     fun setFolderRouteBackend(route: FolderRouteEntity, backendType: BackendType?) {

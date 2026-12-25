@@ -15,6 +15,9 @@ interface FileRecordDao {
     @Query("SELECT * FROM file_records ORDER BY dateAddedSeconds DESC, id DESC")
     fun observeAll(): Flow<List<FileRecordEntity>>
 
+    @Query("SELECT * FROM file_records ORDER BY dateAddedSeconds DESC, id DESC")
+    suspend fun getAll(): List<FileRecordEntity>
+
     @Query("SELECT * FROM file_records WHERE status IN (:statuses) ORDER BY createdAtMillis ASC, id ASC")
     fun observeByStatuses(statuses: List<FileStatus>): Flow<List<FileRecordEntity>>
 
@@ -69,6 +72,31 @@ interface FileRecordDao {
     )
 
     @Query(
+        "UPDATE file_records SET status = 'UPLOADED', targetAccountId = :accountId, primaryProvider = :primaryProvider, remoteId = :remoteId, remoteMetadata = :remoteMetadata, remoteSizeBytes = :remoteSizeBytes, encryptionIv = :encryptionIv, encryptionMetadata = :encryptionMetadata, bytesUploaded = sizeBytes, resumeStateJson = NULL, lastError = NULL, updatedAtMillis = :updatedAt WHERE id = :id",
+    )
+    suspend fun markUploadedWithMeta(
+        id: Long,
+        accountId: Long,
+        primaryProvider: String?,
+        remoteId: String,
+        remoteMetadata: String?,
+        remoteSizeBytes: Long?,
+        encryptionIv: String?,
+        encryptionMetadata: String?,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
+
+    @Query(
+        "UPDATE file_records SET thumbnailRemoteRef = :remoteRef, thumbnailAccountId = :accountId, updatedAtMillis = :updatedAt WHERE id = :id",
+    )
+    suspend fun updateThumbnailRemote(
+        id: Long,
+        remoteRef: String,
+        accountId: Long,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
+
+    @Query(
         "UPDATE file_records SET status = 'FAILED', retryCount = retryCount + 1, lastError = :error, updatedAtMillis = :updatedAt WHERE id = :id",
     )
     suspend fun markFailed(
@@ -89,4 +117,3 @@ interface FileRecordDao {
     @Query("SELECT COALESCE(SUM(sizeBytes), 0) FROM file_records WHERE status = 'UPLOADED' AND targetAccountId = :accountId")
     suspend fun getUploadedBytesForAccount(accountId: Long): Long
 }
-

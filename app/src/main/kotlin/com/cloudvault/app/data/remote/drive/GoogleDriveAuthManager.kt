@@ -9,6 +9,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import com.cloudvault.app.BuildConfig
+import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.preferences.AppPreferences
 import com.cloudvault.app.data.security.CryptoManager
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -20,10 +21,22 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+@Serializable
+data class ByoDriveCredentials(
+    val clientId: String = "",
+    val clientSecret: String = "",
+    val refreshToken: String,
+    val cachedAccessToken: String? = null,
+    val expiresAtMillis: Long = 0L,
+)
 
 sealed interface DriveAuthStepResult {
     data class Authorized(
@@ -43,18 +56,54 @@ sealed interface DriveAuthStepResult {
 }
 
 /**
- * Multi-account Google Drive authorization using Android Credential Manager (account selection)
- * paired with Google Identity Services [AuthorizationClient] for the non-sensitive `drive.file` scope.
+ * Multi-account Google Drive authorization supporting both:
+ * 1. Android Credential Manager + Google Identity Services [AuthorizationClient] (`drive.file` scope).
+ * 2. Optional Bring-Your-Own (BYO) OAuth Client ID + Secret + refresh token exchange (encrypted at rest).
  */
 @Singleton
 class GoogleDriveAuthManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val appPreferences: AppPreferences,
     private val cryptoManager: CryptoManager,
+    private val driveClient: GoogleDriveRestClient,
 ) {
+    private val json = Json { ignoreUnknownKeys = true }
+
     suspend fun resolveEffectiveWebClientId(): String {
         val custom = appPreferences.settings.first().customGoogleClientId.trim()
         return custom.ifBlank { BuildConfig.GOOGLE_WEB_CLIENT_ID.trim() }
+    }
+
+    suspend fun resolveEffectiveClientSecret(): String {
+        val enc = appPreferences.settings.first().customGoogleClientSecretEncrypted
+        val decrypted = enc.takeIf { it.isNotBlank() }
+            ?.let { runCatching { cryptoManager.decrypt(it) }.getOrNull() }
+            .orEmpty()
+        return decrypted.trim().ifBlank { BuildConfig.GOOGLE_CLIENT_SECRET.trim() }
+    }
+
+    suspend fun saveByoClientSecret(secret: String) {
+        val clean = secret.trim()
+        if (clean.isEmpty()) {
+            appPreferences.setCustomGoogleClientSecretEncrypted("")
+        } else {
+            appPreferences.setCustomGoogleClientSecretEncrypted(cryptoManager.encrypt(clean))
+        }
+    }
+
+    fun encryptByoRefreshCredentials(
+        clientId: String,
+        clientSecret: String,
+        refreshToken: String,
+    ): String {
+        val blob = json.encodeToString(
+            ByoDriveCredentials(
+                clientId = clientId.trim(),
+                clientSecret = clientSecret.trim(),
+                refreshToken = refreshToken.trim(),
+            ),
+        )
+        return cryptoManager.encrypt(blob)
     }
 
     suspend fun pickAccountAndAuthorize(activity: Activity): DriveAuthStepResult {
@@ -145,9 +194,31 @@ class GoogleDriveAuthManager @Inject constructor(
     }
 
     /**
-     * Silently acquires a fresh short-lived OAuth access token for [email] during background WorkManager runs.
+     * Silently acquires a fresh short-lived OAuth access token for [email].
+     * Supports both BYO refresh-token OAuth2 exchange and Google Play Services [AuthorizationClient].
      */
-    suspend fun getFreshAccessToken(email: String, fallbackEncryptedToken: String? = null): Result<String> = runCatching {
+    suspend fun getFreshAccessToken(
+        email: String,
+        fallbackEncryptedToken: String? = null,
+        authMode: String = BackendAccountEntity.AUTH_MODE_CREDENTIAL_MANAGER,
+    ): Result<String> = runCatching {
+        if (authMode == BackendAccountEntity.AUTH_MODE_BYO_REFRESH_TOKEN && !fallbackEncryptedToken.isNullOrBlank()) {
+            val decryptedJson = cryptoManager.decrypt(fallbackEncryptedToken)
+            val creds = json.decodeFromString<ByoDriveCredentials>(decryptedJson)
+            val now = System.currentTimeMillis()
+            if (!creds.cachedAccessToken.isNullOrBlank() && creds.expiresAtMillis > now + 60_000L) {
+                return@runCatching creds.cachedAccessToken
+            }
+            val effectiveClientId = creds.clientId.ifBlank { resolveEffectiveWebClientId() }
+            val effectiveSecret = creds.clientSecret.ifBlank { resolveEffectiveClientSecret() }
+            val refreshed = driveClient.refreshAccessToken(
+                clientId = effectiveClientId,
+                clientSecret = effectiveSecret,
+                refreshToken = creds.refreshToken,
+            )
+            return@runCatching refreshed.accessToken
+        }
+
         val authRequest = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(DRIVE_FILE_SCOPE)))
             .setAccount(Account(email, GOOGLE_ACCOUNT_TYPE))
@@ -161,9 +232,8 @@ class GoogleDriveAuthManager @Inject constructor(
             return@runCatching result.accessToken!!
         }
 
-        // Fallback to encrypted cached token if still valid, otherwise require interactive re-consent.
         val decrypted = fallbackEncryptedToken?.let { runCatching { cryptoManager.decrypt(it) }.getOrNull() }
-        if (!decrypted.isNullOrBlank()) {
+        if (!decrypted.isNullOrBlank() && !decrypted.startsWith("{")) {
             return@runCatching decrypted
         }
 
@@ -184,4 +254,3 @@ class GoogleDriveAuthManager @Inject constructor(
         const val GOOGLE_ACCOUNT_TYPE = "com.google"
     }
 }
-

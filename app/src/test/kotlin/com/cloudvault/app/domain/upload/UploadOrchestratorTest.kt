@@ -4,12 +4,16 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.dao.FileRecordDao
 import com.cloudvault.app.data.local.dao.FolderRouteDao
+import com.cloudvault.app.data.local.dao.SyncQueueDao
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.data.local.entity.FolderRouteEntity
+import com.cloudvault.app.data.local.entity.SyncQueueEntity
 import com.cloudvault.app.data.preferences.AppPreferences
+import com.cloudvault.app.data.security.PayloadCryptoEngine
 import com.cloudvault.app.domain.backend.BackendRegistry
 import com.cloudvault.app.domain.backend.FakeStorageBackend
+import com.cloudvault.app.domain.model.AccountStatus
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.MediaCategory
@@ -138,6 +142,100 @@ class UploadOrchestratorTest {
         assertTrue(summary.skippedPaused)
         assertEquals(0, summary.attempted)
     }
+
+    @Test
+    fun syncQueueBackoffAndEncryptionRoundTrip_workEndToEnd() = runTest {
+        val dsScope = TestScope(UnconfinedTestDispatcher(testScheduler))
+        val prefs = AppPreferences(
+            PreferenceDataStoreFactory.create(
+                scope = dsScope,
+                produceFile = { tempFolder.newFile("enc_queue_prefs.preferences_pb") },
+            ),
+        )
+        prefs.setEncryptionPlaceholderEnabled(true)
+
+        val key = ByteArray(32) { (it + 3).toByte() }
+        val cryptoEngine = PayloadCryptoEngine { key }
+        val fakeBackend = FakeStorageBackend()
+        val syncQueueDao = TestSyncQueueDao()
+        val accountDao = TestBackendAccountDao(
+            listOf(
+                BackendAccountEntity(
+                    id = 1L,
+                    backendType = BackendType.FAKE,
+                    displayName = "Fake Store",
+                    accountIdentifier = "fake-1",
+                    priority = 0,
+                    isEnabled = true,
+                    isAuthenticated = true,
+                    totalBytes = 100_000L,
+                ),
+            ),
+        )
+        val plainBytes = "secret-cloud-photo-payload".toByteArray()
+        val srcFile = tempFolder.newFile("secret.jpg").apply { writeBytes(plainBytes) }
+        val fileDao = TestFileRecordDao(
+            listOf(
+                FileRecordEntity(
+                    id = 20L,
+                    contentUri = srcFile.toURI().toString(),
+                    localPath = srcFile.absolutePath,
+                    fileName = "secret.jpg",
+                    mimeType = "image/jpeg",
+                    category = MediaCategory.IMAGE,
+                    sizeBytes = plainBytes.size.toLong(),
+                    sha256 = "sha-secret",
+                    dateAddedSeconds = 200L,
+                    dateModifiedSeconds = 200L,
+                    status = FileStatus.PENDING,
+                ),
+            ),
+        )
+        val orchestrator = UploadOrchestrator(
+            fileRecordDao = fileDao,
+            backendAccountDao = accountDao,
+            folderRouteDao = TestFolderRouteDao(),
+            backendRegistry = BackendRegistry(mapOf(BackendType.FAKE to fakeBackend)),
+            storageRouter = StorageRouter(),
+            folderRouteResolver = FolderRouteResolver(),
+            appPreferences = prefs,
+            syncQueueDao = syncQueueDao,
+            cryptoEngineOverride = cryptoEngine,
+            tempDirOverride = tempFolder.newFolder("enc_tmp"),
+        )
+
+        // Failure schedules a future backoff entry in sync_queue
+        fakeBackend.failNextUpload = IllegalStateException("Transient error")
+        val failed = orchestrator.processPendingUploads()
+        assertEquals(1, failed.failed)
+        val queued = syncQueueDao.getByAssetId(20L)
+        assertNotNull(queued)
+        assertEquals(1, queued!!.retryCount)
+        assertTrue(queued.nextRetryAt > System.currentTimeMillis())
+
+        // Without ignoreBackoffSchedule, retry waits for nextRetryAt
+        val skipped = orchestrator.processPendingUploads(ignoreBackoffSchedule = false)
+        assertEquals(0, skipped.attempted)
+        assertEquals(1, skipped.skippedWaitingBackoff)
+
+        // Forced retry uploads encrypted payload and removes sync_queue entry
+        val retried = orchestrator.processPendingUploads(ignoreBackoffSchedule = true)
+        assertEquals(1, retried.succeeded)
+        assertEquals(null, syncQueueDao.getByAssetId(20L))
+
+        val uploaded = fileDao.getById(20L)!!
+        assertEquals(FileStatus.UPLOADED, uploaded.status)
+        assertNotNull(uploaded.encryptionMetadata)
+        assertNotNull(uploaded.encryptionIv)
+        assertTrue(uploaded.remoteSizeBytes!! > plainBytes.size.toLong())
+
+        // Downloaded ciphertext decrypts cleanly back to original bytes
+        val downloadedEnc = tempFolder.newFile("dl.enc")
+        val decrypted = tempFolder.newFile("dl.jpg")
+        fakeBackend.download(accountDao.getById(1L)!!, uploaded.remoteId!!, uploaded.remoteMetadata, downloadedEnc).getOrThrow()
+        cryptoEngine.decryptFile(downloadedEnc, decrypted, uploaded.encryptionMetadata!!)
+        assertEquals(String(plainBytes), String(decrypted.readBytes()))
+    }
 }
 
 private class TestFileRecordDao(initial: List<FileRecordEntity>) : FileRecordDao {
@@ -145,6 +243,7 @@ private class TestFileRecordDao(initial: List<FileRecordEntity>) : FileRecordDao
     private val rows = MutableStateFlow(initial)
 
     override fun observeAll(): Flow<List<FileRecordEntity>> = rows
+    override suspend fun getAll(): List<FileRecordEntity> = rows.value
     override fun observeByStatuses(statuses: List<FileStatus>) = rows.map { it.filter { r -> r.status in statuses } }
     override suspend fun getPendingOrFailed() = rows.value.filter { it.status == FileStatus.PENDING || it.status == FileStatus.FAILED }
     override fun observeByCategories(categories: List<MediaCategory>) = rows.map { it.filter { r -> r.category in categories } }
@@ -180,6 +279,35 @@ private class TestFileRecordDao(initial: List<FileRecordEntity>) : FileRecordDao
             } else it
         }
     }
+    override suspend fun markUploadedWithMeta(
+        id: Long,
+        accountId: Long,
+        primaryProvider: String?,
+        remoteId: String,
+        remoteMetadata: String?,
+        remoteSizeBytes: Long?,
+        encryptionIv: String?,
+        encryptionMetadata: String?,
+        updatedAt: Long,
+    ) {
+        rows.value = rows.value.map {
+            if (it.id == id) {
+                it.copy(
+                    status = FileStatus.UPLOADED,
+                    targetAccountId = accountId,
+                    primaryProvider = primaryProvider,
+                    remoteId = remoteId,
+                    remoteMetadata = remoteMetadata,
+                    remoteSizeBytes = remoteSizeBytes,
+                    encryptionIv = encryptionIv,
+                    encryptionMetadata = encryptionMetadata,
+                    bytesUploaded = it.sizeBytes,
+                    lastError = null,
+                )
+            } else it
+        }
+    }
+    override suspend fun updateThumbnailRemote(id: Long, remoteRef: String, accountId: Long, updatedAt: Long) {}
     override suspend fun markFailed(id: Long, error: String?, updatedAt: Long) {
         rows.value = rows.value.map {
             if (it.id == id) it.copy(status = FileStatus.FAILED, retryCount = it.retryCount + 1, lastError = error) else it
@@ -217,6 +345,46 @@ private class TestBackendAccountDao(initial: List<BackendAccountEntity>) : Backe
         rows.value = rows.value.map {
             if (it.id == id) it.copy(appUsedBytes = it.appUsedBytes + deltaBytes, usedBytes = it.usedBytes + deltaBytes) else it
         }
+    }
+    override suspend fun updateStatus(id: Long, status: AccountStatus, rateLimitedUntilMillis: Long?) {
+        rows.value = rows.value.map {
+            if (it.id == id) it.copy(status = status, rateLimitedUntilMillis = rateLimitedUntilMillis) else it
+        }
+    }
+}
+
+private class TestSyncQueueDao : SyncQueueDao {
+    private val seq = AtomicLong(1L)
+    private val rows = MutableStateFlow<List<SyncQueueEntity>>(emptyList())
+    override fun observeAll(): Flow<List<SyncQueueEntity>> = rows
+    override suspend fun getAll(): List<SyncQueueEntity> = rows.value
+    override suspend fun getDueItems(nowMillis: Long): List<SyncQueueEntity> = rows.value.filter { it.nextRetryAt <= nowMillis }
+    override suspend fun getByAssetId(assetId: Long): SyncQueueEntity? = rows.value.firstOrNull { it.assetId == assetId }
+    override suspend fun upsert(entry: SyncQueueEntity): Long {
+        val existing = rows.value.firstOrNull { it.assetId == entry.assetId }
+        val saved = if (existing != null) entry.copy(id = existing.id) else entry.copy(id = seq.getAndIncrement())
+        rows.value = rows.value.filterNot { it.assetId == entry.assetId } + saved
+        return saved.id
+    }
+    override suspend fun insertIgnore(entry: SyncQueueEntity): Long {
+        if (rows.value.any { it.assetId == entry.assetId }) return -1L
+        val saved = entry.copy(id = seq.getAndIncrement())
+        rows.value = rows.value + saved
+        return saved.id
+    }
+    override suspend fun scheduleRetry(assetId: Long, retryCount: Int, nextRetryAt: Long, lastError: String?, targetProvider: String) {
+        rows.value = rows.value.map {
+            if (it.assetId == assetId) it.copy(retryCount = retryCount, nextRetryAt = nextRetryAt, lastError = lastError, targetProvider = targetProvider) else it
+        }
+    }
+    override suspend fun deleteByAssetId(assetId: Long) {
+        rows.value = rows.value.filterNot { it.assetId == assetId }
+    }
+    override suspend fun resetRetryNow(assetId: Long) {
+        rows.value = rows.value.map { if (it.assetId == assetId) it.copy(nextRetryAt = 0L, lastError = null) else it }
+    }
+    override suspend fun clearAll() {
+        rows.value = emptyList()
     }
 }
 

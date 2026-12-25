@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
+import com.cloudvault.app.domain.model.AccountStatus
 import com.cloudvault.app.domain.model.BackendType
 import kotlinx.coroutines.flow.Flow
 
@@ -46,5 +47,11 @@ interface BackendAccountDao {
 
     @Query("UPDATE backend_accounts SET appUsedBytes = appUsedBytes + :deltaBytes, usedBytes = usedBytes + :deltaBytes WHERE id = :id")
     suspend fun incrementUsage(id: Long, deltaBytes: Long)
-}
 
+    @Query("UPDATE backend_accounts SET status = :status, rateLimitedUntilMillis = :rateLimitedUntilMillis WHERE id = :id")
+    suspend fun updateStatus(
+        id: Long,
+        status: AccountStatus,
+        rateLimitedUntilMillis: Long? = null,
+    )
+}

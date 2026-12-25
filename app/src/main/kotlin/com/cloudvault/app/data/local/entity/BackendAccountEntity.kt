@@ -2,6 +2,7 @@ package com.cloudvault.app.data.local.entity
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.cloudvault.app.domain.model.AccountStatus
 import com.cloudvault.app.domain.model.BackendType
 
 @Entity(tableName = "backend_accounts")
@@ -21,9 +22,14 @@ data class BackendAccountEntity(
     val encryptedCredentials: String? = null,
     val channelId: Long? = null,
     val lastQuotaSyncAt: Long? = null,
+    val status: AccountStatus = AccountStatus.ACTIVE,
+    val rateLimitedUntilMillis: Long? = null,
+    val authMode: String = "CREDENTIAL_MANAGER",
 ) {
     companion object {
         const val DEFAULT_DRIVE_CAP_BYTES: Long = 14L * 1024L * 1024L * 1024L
+        const val AUTH_MODE_CREDENTIAL_MANAGER = "CREDENTIAL_MANAGER"
+        const val AUTH_MODE_BYO_REFRESH_TOKEN = "BYO_REFRESH_TOKEN"
+        const val AUTH_MODE_TDLIB_SESSION = "TDLIB_SESSION"
     }
 }
-

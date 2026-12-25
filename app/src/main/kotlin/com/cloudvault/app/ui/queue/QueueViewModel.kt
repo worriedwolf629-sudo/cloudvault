@@ -2,14 +2,19 @@ package com.cloudvault.app.ui.queue
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cloudvault.app.data.backup.MetadataSnapshotManager
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.dao.FileRecordDao
+import com.cloudvault.app.data.local.dao.SyncQueueDao
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.data.local.entity.SyncQueueEntity
 import com.cloudvault.app.data.media.MediaStoreObserverManager
+import com.cloudvault.app.data.preferences.AppPreferences
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.worker.UploadScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -20,6 +25,11 @@ import javax.inject.Inject
 data class QueueUiState(
     val records: List<FileRecordEntity> = emptyList(),
     val accountsById: Map<Long, BackendAccountEntity> = emptyMap(),
+    val queueEntriesByAssetId: Map<Long, SyncQueueEntity> = emptyMap(),
+    val isPaused: Boolean = false,
+    val maxConcurrentUploads: Int = 2,
+    val lastSnapshotAtMillis: Long = 0L,
+    val statusMessage: String? = null,
 ) {
     val pendingCount: Int get() = records.count { it.status == FileStatus.PENDING }
     val uploadingCount: Int get() = records.count { it.status == FileStatus.UPLOADING }
@@ -31,17 +41,30 @@ data class QueueUiState(
 class QueueViewModel @Inject constructor(
     private val fileRecordDao: FileRecordDao,
     backendAccountDao: BackendAccountDao,
+    private val syncQueueDao: SyncQueueDao,
+    private val appPreferences: AppPreferences,
     private val mediaStoreObserverManager: MediaStoreObserverManager,
     private val uploadScheduler: UploadScheduler,
+    private val metadataSnapshotManager: MetadataSnapshotManager,
 ) : ViewModel() {
+
+    private val statusMsg = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<QueueUiState> = combine(
         fileRecordDao.observeAll(),
         backendAccountDao.observeAll(),
-    ) { records, accounts ->
+        syncQueueDao.observeAll(),
+        appPreferences.settings,
+        statusMsg,
+    ) { records, accounts, queueEntries, settings, msg ->
         QueueUiState(
             records = records,
             accountsById = accounts.associateBy { it.id },
+            queueEntriesByAssetId = queueEntries.associateBy { it.assetId },
+            isPaused = settings.pauseAllUploads,
+            maxConcurrentUploads = settings.maxConcurrentUploads,
+            lastSnapshotAtMillis = settings.lastSnapshotAtMillis,
+            statusMessage = msg,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -52,6 +75,7 @@ class QueueViewModel @Inject constructor(
     fun retryRecord(id: Long) {
         viewModelScope.launch {
             fileRecordDao.resetToPending(id)
+            syncQueueDao.resetRetryNow(id)
             uploadScheduler.enqueueUploads()
         }
     }
@@ -60,8 +84,36 @@ class QueueViewModel @Inject constructor(
         viewModelScope.launch {
             uiState.value.records
                 .filter { it.status == FileStatus.FAILED }
-                .forEach { fileRecordDao.resetToPending(it.id) }
+                .forEach {
+                    fileRecordDao.resetToPending(it.id)
+                    syncQueueDao.resetRetryNow(it.id)
+                }
             uploadScheduler.enqueueUploads()
+        }
+    }
+
+    fun togglePauseAll() {
+        viewModelScope.launch {
+            val nextPaused = !uiState.value.isPaused
+            appPreferences.setPauseAllUploads(nextPaused)
+            if (nextPaused) {
+                uploadScheduler.cancelScheduledUploads()
+                statusMsg.value = "Sync paused"
+            } else {
+                uploadScheduler.enqueueUploads()
+                statusMsg.value = "Sync resumed"
+            }
+        }
+    }
+
+    fun backupSnapshotNow() {
+        viewModelScope.launch {
+            statusMsg.value = "Encrypting and uploading metadata snapshot..."
+            val res = metadataSnapshotManager.uploadEncryptedSnapshotToCloud()
+            statusMsg.value = res.fold(
+                onSuccess = { ref -> "Encrypted DB snapshot backed up ($ref)" },
+                onFailure = { err -> "Snapshot backup failed: ${err.message}" },
+            )
         }
     }
 

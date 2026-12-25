@@ -33,10 +33,12 @@ android {
     val telegramApiId = localProp("TELEGRAM_API_ID", "0").toIntOrNull() ?: 0
     val telegramApiHash = localProp("TELEGRAM_API_HASH", "")
     val googleWebClientId = localProp("GOOGLE_WEB_CLIENT_ID", "")
+    val googleClientSecret = localProp("GOOGLE_CLIENT_SECRET", "")
 
     buildConfigField("int", "TELEGRAM_API_ID", "$telegramApiId")
     buildConfigField("String", "TELEGRAM_API_HASH", "\"$telegramApiHash\"")
     buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
+    buildConfigField("String", "GOOGLE_CLIENT_SECRET", "\"$googleClientSecret\"")
   }
 
   buildTypes {
@@ -122,6 +124,7 @@ dependencies {
   // Serialization, HTTP & Storage Backends
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.okhttp)
+  implementation(libs.androidx.exifinterface)
   implementation(libs.tdlib.android)
   implementation(libs.play.services.auth)
   implementation(libs.androidx.credentials)
@@ -133,6 +136,7 @@ dependencies {
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.androidx.room.testing)
   testImplementation(libs.androidx.work.testing)
+  testImplementation(libs.okhttp.mockwebserver)
 
   // Instrumented Tests
   androidTestImplementation(libs.androidx.test.core)

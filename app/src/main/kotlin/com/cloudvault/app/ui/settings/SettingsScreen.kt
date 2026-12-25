@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -28,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,6 +53,11 @@ fun SettingsScreen(
     val context = LocalContext.current
     var clientIdInput by remember(settings.customGoogleClientId) {
         mutableStateOf(settings.customGoogleClientId)
+    }
+    var clientSecretInput by remember { mutableStateOf("") }
+    var passphraseInput by remember { mutableStateOf("") }
+    var thresholdInput by remember(settings.tieredThresholdMb) {
+        mutableStateOf(settings.tieredThresholdMb.toString())
     }
     var newFolderInput by remember { mutableStateOf("") }
     var showTelegramDialog by remember { mutableStateOf(false) }
@@ -75,10 +84,25 @@ fun SettingsScreen(
     ) {
         item {
             Text(
-                text = "Settings",
+                text = "Settings & Storage Manager",
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
             )
+        }
+        state.statusMessage?.let { msg ->
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                ) {
+                    Text(
+                        text = msg,
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
         }
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -87,7 +111,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "Destination Routing",
+                        text = "Destination Routing Policy",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Medium,
                     )
@@ -102,10 +126,117 @@ fun SettingsScreen(
                             )
                             Text(
                                 text = when (strategy) {
+                                    RoutingStrategy.SMART_TIERED -> "Smart Tiered (Drive <= ${settings.tieredThresholdMb} MB, large/RAW/90%+ -> Telegram)"
                                     RoutingStrategy.PRIORITY -> "User priority order"
                                     RoutingStrategy.MOST_FREE_SPACE -> "Most free space"
                                 },
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = thresholdInput,
+                            onValueChange = { thresholdInput = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Drive threshold (MB)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                thresholdInput.toIntOrNull()?.let { viewModel.setTieredThresholdMb(it) }
+                            },
+                        ) {
+                            Text("Apply")
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "Upload Rules & Security",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    RuleSwitchRow(
+                        label = "Wi-Fi only",
+                        checked = settings.wifiOnly,
+                        onCheckedChange = viewModel::setWifiOnly,
+                    )
+                    RuleSwitchRow(
+                        label = "Charging only",
+                        checked = settings.chargingOnly,
+                        onCheckedChange = viewModel::setChargingOnly,
+                    )
+                    RuleSwitchRow(
+                        label = "Pause all uploads",
+                        checked = settings.pauseAllUploads,
+                        onCheckedChange = viewModel::setPauseAllUploads,
+                    )
+                    RuleSwitchRow(
+                        label = "Upload WebP thumbnails to Drive pool",
+                        checked = settings.uploadThumbnailsToCloud,
+                        onCheckedChange = viewModel::setUploadThumbnailsToCloud,
+                    )
+                    RuleSwitchRow(
+                        label = "Auto encrypted DB snapshot backup",
+                        checked = settings.autoSnapshotEnabled,
+                        onCheckedChange = viewModel::setAutoSnapshotEnabled,
+                    )
+                    RuleSwitchRow(
+                        label = "Strict safe-delete (download & re-hash)",
+                        checked = settings.strictDeleteVerification,
+                        onCheckedChange = viewModel::setStrictDeleteVerification,
+                    )
+                    RuleSwitchRow(
+                        label = "AES-256-GCM zero-knowledge encryption",
+                        checked = settings.encryptionPlaceholderEnabled,
+                        onCheckedChange = viewModel::setEncryptionEnabled,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = passphraseInput,
+                            onValueChange = { passphraseInput = it },
+                            label = { Text("Optional Encryption Passphrase") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.setEncryptionPassphrase(passphraseInput)
+                                passphraseInput = ""
+                            },
+                            enabled = passphraseInput.length >= 6,
+                        ) {
+                            Text("Derive")
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Max parallel uploads:", style = MaterialTheme.typography.bodyMedium)
+                        listOf(1, 2, 3, 4).forEach { n ->
+                            FilterChip(
+                                selected = settings.maxConcurrentUploads == n,
+                                onClick = { viewModel.setMaxConcurrentUploads(n) },
+                                label = { Text("$n") },
                             )
                         }
                     }
@@ -122,11 +253,6 @@ fun SettingsScreen(
                         text = "Per-Folder Destinations",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = "Route specific folders (e.g. WhatsApp -> Telegram) or disable backup for a folder.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -164,49 +290,10 @@ fun SettingsScreen(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = "Upload Rules",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    RuleSwitchRow(
-                        label = "Wi-Fi only",
-                        checked = settings.wifiOnly,
-                        onCheckedChange = viewModel::setWifiOnly,
-                    )
-                    RuleSwitchRow(
-                        label = "Charging only",
-                        checked = settings.chargingOnly,
-                        onCheckedChange = viewModel::setChargingOnly,
-                    )
-                    RuleSwitchRow(
-                        label = "Pause all uploads",
-                        checked = settings.pauseAllUploads,
-                        onCheckedChange = viewModel::setPauseAllUploads,
-                    )
-                    RuleSwitchRow(
-                        label = "Strict safe-delete (download & re-hash)",
-                        checked = settings.strictDeleteVerification,
-                        onCheckedChange = viewModel::setStrictDeleteVerification,
-                    )
-                    RuleSwitchRow(
-                        label = "Encryption preference (placeholder)",
-                        checked = settings.encryptionPlaceholderEnabled,
-                        onCheckedChange = viewModel::setEncryptionPlaceholderEnabled,
-                    )
-                }
-            }
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "Profile, Scanner & Advanced",
+                        text = "BYO Credentials, Snapshots & Actions",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Medium,
                     )
@@ -222,6 +309,14 @@ fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    OutlinedTextField(
+                        value = clientSecretInput,
+                        onValueChange = { clientSecretInput = it },
+                        label = { Text("Custom Google Client Secret (encrypted)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { showAccountsDialog = true }) {
                             Text("Manage Accounts")
@@ -229,8 +324,16 @@ fun SettingsScreen(
                         OutlinedButton(onClick = { showTelegramDialog = true }) {
                             Text("Connect Telegram")
                         }
-                        OutlinedButton(onClick = { viewModel.setCustomGoogleClientId(clientIdInput) }) {
-                            Text("Save Key")
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.setCustomGoogleCredentials(clientIdInput, clientSecretInput)
+                                clientSecretInput = ""
+                            },
+                        ) {
+                            Text("Save Google Key")
+                        }
+                        OutlinedButton(onClick = { viewModel.exportEncryptedSnapshot() }) {
+                            Text("Backup DB Snapshot")
                         }
                         OutlinedButton(onClick = { viewModel.triggerMediaScan() }) {
                             Text("Scan Media Now")
@@ -311,7 +414,7 @@ private fun RuleSwitchRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodyLarge)
+        Text(text = label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

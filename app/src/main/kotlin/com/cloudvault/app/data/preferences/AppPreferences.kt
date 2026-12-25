@@ -4,6 +4,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.cloudvault.app.domain.model.RoutingStrategy
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +25,17 @@ data class UserSettings(
     val preferredSources: Set<String> = setOf("Camera", "WhatsApp"),
     val preferredBackendChoice: String = BackendPreferenceChoice.BOTH.name,
     val customGoogleClientId: String = "",
+    val customGoogleClientSecretEncrypted: String = "",
+    val customTelegramApiId: Int = 0,
+    val customTelegramApiHashEncrypted: String = "",
+    val tieredThresholdMb: Int = 50,
+    val driveOverflowPercent: Int = 90,
+    val maxConcurrentUploads: Int = 2,
+    val uploadThumbnailsToCloud: Boolean = true,
+    val autoSnapshotEnabled: Boolean = true,
+    val lastSnapshotAtMillis: Long = 0L,
+    val lastSnapshotRemoteRef: String = "",
+    val timelineGrouping: String = "DAY",
 )
 
 @Singleton
@@ -41,6 +54,17 @@ class AppPreferences @Inject constructor(
         val PREFERRED_SOURCES = stringPreferencesKey("preferred_sources")
         val PREFERRED_BACKEND_CHOICE = stringPreferencesKey("preferred_backend_choice")
         val CUSTOM_GOOGLE_CLIENT_ID = stringPreferencesKey("custom_google_client_id")
+        val CUSTOM_GOOGLE_CLIENT_SECRET_ENC = stringPreferencesKey("custom_google_client_secret_enc")
+        val CUSTOM_TELEGRAM_API_ID = intPreferencesKey("custom_telegram_api_id")
+        val CUSTOM_TELEGRAM_API_HASH_ENC = stringPreferencesKey("custom_telegram_api_hash_enc")
+        val TIERED_THRESHOLD_MB = intPreferencesKey("tiered_threshold_mb")
+        val DRIVE_OVERFLOW_PERCENT = intPreferencesKey("drive_overflow_percent")
+        val MAX_CONCURRENT_UPLOADS = intPreferencesKey("max_concurrent_uploads")
+        val UPLOAD_THUMBNAILS_TO_CLOUD = booleanPreferencesKey("upload_thumbnails_to_cloud")
+        val AUTO_SNAPSHOT_ENABLED = booleanPreferencesKey("auto_snapshot_enabled")
+        val LAST_SNAPSHOT_AT = longPreferencesKey("last_snapshot_at_millis")
+        val LAST_SNAPSHOT_REMOTE_REF = stringPreferencesKey("last_snapshot_remote_ref")
+        val TIMELINE_GROUPING = stringPreferencesKey("timeline_grouping")
     }
 
     val settings: Flow<UserSettings> = dataStore.data.map { prefs ->
@@ -63,6 +87,17 @@ class AppPreferences @Inject constructor(
             preferredBackendChoice = prefs[Keys.PREFERRED_BACKEND_CHOICE]
                 ?: BackendPreferenceChoice.BOTH.name,
             customGoogleClientId = prefs[Keys.CUSTOM_GOOGLE_CLIENT_ID] ?: "",
+            customGoogleClientSecretEncrypted = prefs[Keys.CUSTOM_GOOGLE_CLIENT_SECRET_ENC] ?: "",
+            customTelegramApiId = prefs[Keys.CUSTOM_TELEGRAM_API_ID] ?: 0,
+            customTelegramApiHashEncrypted = prefs[Keys.CUSTOM_TELEGRAM_API_HASH_ENC] ?: "",
+            tieredThresholdMb = (prefs[Keys.TIERED_THRESHOLD_MB] ?: 50).coerceIn(1, 2000),
+            driveOverflowPercent = (prefs[Keys.DRIVE_OVERFLOW_PERCENT] ?: 90).coerceIn(50, 99),
+            maxConcurrentUploads = (prefs[Keys.MAX_CONCURRENT_UPLOADS] ?: 2).coerceIn(1, 4),
+            uploadThumbnailsToCloud = prefs[Keys.UPLOAD_THUMBNAILS_TO_CLOUD] ?: true,
+            autoSnapshotEnabled = prefs[Keys.AUTO_SNAPSHOT_ENABLED] ?: true,
+            lastSnapshotAtMillis = prefs[Keys.LAST_SNAPSHOT_AT] ?: 0L,
+            lastSnapshotRemoteRef = prefs[Keys.LAST_SNAPSHOT_REMOTE_REF] ?: "",
+            timelineGrouping = prefs[Keys.TIMELINE_GROUPING] ?: "DAY",
         )
     }
 
@@ -92,6 +127,48 @@ class AppPreferences @Inject constructor(
 
     suspend fun setCustomGoogleClientId(clientId: String) {
         dataStore.edit { it[Keys.CUSTOM_GOOGLE_CLIENT_ID] = clientId.trim() }
+    }
+
+    suspend fun setCustomGoogleClientSecretEncrypted(encryptedSecret: String) {
+        dataStore.edit { it[Keys.CUSTOM_GOOGLE_CLIENT_SECRET_ENC] = encryptedSecret }
+    }
+
+    suspend fun setCustomTelegramCredentials(apiId: Int, encryptedApiHash: String) {
+        dataStore.edit {
+            it[Keys.CUSTOM_TELEGRAM_API_ID] = apiId
+            it[Keys.CUSTOM_TELEGRAM_API_HASH_ENC] = encryptedApiHash
+        }
+    }
+
+    suspend fun setTieredThresholdMb(mb: Int) {
+        dataStore.edit { it[Keys.TIERED_THRESHOLD_MB] = mb.coerceIn(1, 2000) }
+    }
+
+    suspend fun setDriveOverflowPercent(percent: Int) {
+        dataStore.edit { it[Keys.DRIVE_OVERFLOW_PERCENT] = percent.coerceIn(50, 99) }
+    }
+
+    suspend fun setMaxConcurrentUploads(count: Int) {
+        dataStore.edit { it[Keys.MAX_CONCURRENT_UPLOADS] = count.coerceIn(1, 4) }
+    }
+
+    suspend fun setUploadThumbnailsToCloud(enabled: Boolean) {
+        dataStore.edit { it[Keys.UPLOAD_THUMBNAILS_TO_CLOUD] = enabled }
+    }
+
+    suspend fun setAutoSnapshotEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.AUTO_SNAPSHOT_ENABLED] = enabled }
+    }
+
+    suspend fun recordSnapshot(timestampMillis: Long, remoteRef: String) {
+        dataStore.edit {
+            it[Keys.LAST_SNAPSHOT_AT] = timestampMillis
+            it[Keys.LAST_SNAPSHOT_REMOTE_REF] = remoteRef
+        }
+    }
+
+    suspend fun setTimelineGrouping(grouping: String) {
+        dataStore.edit { it[Keys.TIMELINE_GROUPING] = if (grouping == "MONTH") "MONTH" else "DAY" }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {

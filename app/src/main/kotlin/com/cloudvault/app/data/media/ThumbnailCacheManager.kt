@@ -18,6 +18,10 @@ import java.io.FileOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Generates and caches lightweight WebP thumbnails locally (falling back to any legacy cached JPEG).
+ * Thumbnails persist locally so the timeline stays fast and browsable even after freeing local originals.
+ */
 @Singleton
 class ThumbnailCacheManager @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -32,8 +36,10 @@ class ThumbnailCacheManager @Inject constructor(
             val existing = File(path)
             if (existing.exists() && existing.length() > 0L) return existing
         }
-        val byHash = File(thumbDir, "${record.sha256}.jpg")
-        return if (byHash.exists() && byHash.length() > 0L) byHash else null
+        val webp = File(thumbDir, "${record.sha256}.webp")
+        if (webp.exists() && webp.length() > 0L) return webp
+        val legacyJpg = File(thumbDir, "${record.sha256}.jpg")
+        return if (legacyJpg.exists() && legacyJpg.length() > 0L) legacyJpg else null
     }
 
     suspend fun ensureThumbnail(record: FileRecordEntity): File? = withContext(Dispatchers.IO) {
@@ -42,7 +48,7 @@ class ThumbnailCacheManager @Inject constructor(
             return@withContext null
         }
 
-        val target = File(thumbDir, "${record.sha256}.jpg")
+        val target = File(thumbDir, "${record.sha256}.webp")
         val uri = Uri.parse(record.contentUri)
 
         val bitmap: Bitmap? = runCatching {
@@ -68,8 +74,14 @@ class ThumbnailCacheManager @Inject constructor(
         if (bitmap == null) return@withContext null
 
         runCatching {
+            val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                @Suppress("DEPRECATION")
+                Bitmap.CompressFormat.WEBP
+            }
             FileOutputStream(target).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                bitmap.compress(format, 78, out)
             }
             bitmap.recycle()
             fileRecordDao.update(record.copy(thumbnailPath = target.absolutePath))
@@ -97,4 +109,3 @@ class ThumbnailCacheManager @Inject constructor(
         }
     }.getOrNull()
 }
-

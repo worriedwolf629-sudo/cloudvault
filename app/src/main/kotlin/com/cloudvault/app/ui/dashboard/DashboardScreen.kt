@@ -50,6 +50,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.domain.model.BackendType
+import com.cloudvault.app.ui.accounts.AccountStatusBadge
 import com.cloudvault.app.ui.accounts.AccountsDialog
 import com.cloudvault.app.ui.accounts.GoogleDriveGuideCard
 import com.cloudvault.app.ui.accounts.TelegramGuideCard
@@ -184,6 +185,54 @@ fun DashboardScreen(
             }
         }
 
+        if (state.drivePoolSummary.accountCount > 0) {
+            item {
+                val pool = state.drivePoolSummary
+                val pct = (pool.utilizationRatio * 100.0).toInt().coerceIn(0, 100)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Google Drive Pool (${pool.accountCount} accounts)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "$pct% used",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Text(
+                            text = "Free: ${Formatter.formatFileSize(context, pool.freeBytes)} • Used: ${Formatter.formatFileSize(context, pool.usedBytes)} / ${Formatter.formatFileSize(context, pool.effectiveCapBytes)}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        LinearProgressIndicator(
+                            progress = { pool.utilizationRatio.toFloat().coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = "Smart Tiered Routing overflows to Telegram when pool capacity crosses your configured threshold.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
+            }
+        }
+
         if (state.accountBreakdowns.isNotEmpty()) {
             item {
                 AccountBreakdownChartCard(
@@ -281,10 +330,18 @@ fun DashboardScreen(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        Text(
-                            text = "${account.backendType.name} • ${account.accountIdentifier}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${account.backendType.name} • ${account.accountIdentifier}",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            AccountStatusBadge(account.status)
+                        }
                         Text(
                             text = "Uploaded by CloudVault: ${Formatter.formatFileSize(context, account.appUsedBytes)}",
                             style = MaterialTheme.typography.bodyMedium,

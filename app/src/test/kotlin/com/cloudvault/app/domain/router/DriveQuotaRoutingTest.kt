@@ -10,6 +10,7 @@ import com.cloudvault.app.data.local.entity.FolderRouteEntity
 import com.cloudvault.app.data.preferences.AppPreferences
 import com.cloudvault.app.domain.backend.BackendRegistry
 import com.cloudvault.app.domain.backend.FakeStorageBackend
+import com.cloudvault.app.domain.model.AccountStatus
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.MediaCategory
@@ -154,11 +155,17 @@ private class CapTestAccountDao(initial: List<BackendAccountEntity>) : BackendAc
             if (it.id == id) it.copy(appUsedBytes = it.appUsedBytes + deltaBytes, usedBytes = it.usedBytes + deltaBytes) else it
         }
     }
+    override suspend fun updateStatus(id: Long, status: AccountStatus, rateLimitedUntilMillis: Long?) {
+        rows.value = rows.value.map {
+            if (it.id == id) it.copy(status = status, rateLimitedUntilMillis = rateLimitedUntilMillis) else it
+        }
+    }
 }
 
 private class CapTestFileDao(initial: List<FileRecordEntity>) : FileRecordDao {
     private val rows = MutableStateFlow(initial)
     override fun observeAll(): Flow<List<FileRecordEntity>> = rows
+    override suspend fun getAll(): List<FileRecordEntity> = rows.value
     override fun observeByStatuses(statuses: List<FileStatus>) = rows.map { it.filter { r -> r.status in statuses } }
     override suspend fun getPendingOrFailed() = rows.value.filter { it.status == FileStatus.PENDING || it.status == FileStatus.FAILED }
     override fun observeByCategories(categories: List<MediaCategory>) = rows.map { it.filter { r -> r.category in categories } }
@@ -174,6 +181,33 @@ private class CapTestFileDao(initial: List<FileRecordEntity>) : FileRecordDao {
             if (it.id == id) it.copy(status = FileStatus.UPLOADED, targetAccountId = accountId, remoteId = remoteId, remoteSizeBytes = remoteSizeBytes) else it
         }
     }
+    override suspend fun markUploadedWithMeta(
+        id: Long,
+        accountId: Long,
+        primaryProvider: String?,
+        remoteId: String,
+        remoteMetadata: String?,
+        remoteSizeBytes: Long?,
+        encryptionIv: String?,
+        encryptionMetadata: String?,
+        updatedAt: Long,
+    ) {
+        rows.value = rows.value.map {
+            if (it.id == id) {
+                it.copy(
+                    status = FileStatus.UPLOADED,
+                    targetAccountId = accountId,
+                    primaryProvider = primaryProvider,
+                    remoteId = remoteId,
+                    remoteMetadata = remoteMetadata,
+                    remoteSizeBytes = remoteSizeBytes,
+                    encryptionIv = encryptionIv,
+                    encryptionMetadata = encryptionMetadata,
+                )
+            } else it
+        }
+    }
+    override suspend fun updateThumbnailRemote(id: Long, remoteRef: String, accountId: Long, updatedAt: Long) {}
     override suspend fun markFailed(id: Long, error: String?, updatedAt: Long) {}
     override suspend fun resetToPending(id: Long, updatedAt: Long) {}
     override suspend fun markLocalDeleted(id: Long, updatedAt: Long) {}
