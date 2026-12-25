@@ -1,0 +1,16 @@
+{
+  "name": "cloudvault-web-companion",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Real local backend & web companion for CloudVault (multi-account Google Drive pooling + Telegram MTProto + Smart Tiered Routing + AES-256-GCM)",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "telegram": "^2.26.22"
+  }
+}

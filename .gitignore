@@ -13,3 +13,6 @@
 .externalNativeBuild
 .cxx
 local.properties
+web-companion/node_modules/
+web-companion/data/
+web-companion/.env
