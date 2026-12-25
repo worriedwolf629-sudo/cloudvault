@@ -53,6 +53,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.domain.model.AccountStatus
+import com.cloudvault.app.domain.model.BackendType
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -257,8 +258,10 @@ fun AccountsDialog(
                                             ) {
                                                 Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move Down")
                                             }
-                                            TextButton(onClick = { editingCapAccount = account }) {
-                                                Text("Set Cap")
+                                            if (account.backendType == BackendType.GOOGLE_DRIVE) {
+                                                TextButton(onClick = { editingCapAccount = account }) {
+                                                    Text("Set Cap")
+                                                }
                                             }
                                         }
                                         IconButton(onClick = { viewModel.removeAccount(account) }) {

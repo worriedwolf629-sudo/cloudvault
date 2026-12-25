@@ -247,7 +247,12 @@ class AccountsViewModel @Inject constructor(
     }
 
     fun updateCapGb(account: BackendAccountEntity, capGb: Long?) {
-        val capBytes = capGb?.takeIf { it > 0L }?.let { it * 1024L * 1024L * 1024L }
+        // Only Google Drive / Gmail accounts have a storage cap; Telegram is always unlimited.
+        val capBytes = if (account.backendType == BackendType.TELEGRAM) {
+            null
+        } else {
+            capGb?.takeIf { it > 0L }?.let { it * 1024L * 1024L * 1024L }
+        }
         viewModelScope.launch {
             backendAccountDao.update(account.copy(capBytes = capBytes))
         }
