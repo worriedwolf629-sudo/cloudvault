@@ -116,6 +116,20 @@ interface FileRecordDao {
         updatedAt: Long = System.currentTimeMillis(),
     )
 
+    @Query("UPDATE file_records SET status = 'PENDING', targetAccountId = :accountId, primaryProvider = :primaryProvider, lastError = NULL, updatedAtMillis = :updatedAt WHERE id IN (:ids) AND status != 'UPLOADED'")
+    suspend fun bulkEnqueueForUpload(
+        ids: List<Long>,
+        accountId: Long?,
+        primaryProvider: String?,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
+
+    @Query("UPDATE file_records SET status = 'LOCAL_ONLY', lastError = NULL, updatedAtMillis = :updatedAt WHERE id IN (:ids) AND status IN ('PENDING', 'FAILED')")
+    suspend fun bulkRemoveFromQueue(
+        ids: List<Long>,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
+
     @Query("UPDATE file_records SET status = 'LOCAL_ONLY', lastError = NULL, updatedAtMillis = :updatedAt WHERE id = :id AND status IN ('PENDING', 'FAILED')")
     suspend fun removeFromQueue(id: Long, updatedAt: Long = System.currentTimeMillis())
 

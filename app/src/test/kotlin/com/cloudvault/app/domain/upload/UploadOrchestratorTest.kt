@@ -384,6 +384,8 @@ private class TestFileRecordDao(initial: List<FileRecordEntity>) : FileRecordDao
         rows.value = rows.value.map { if (it.id == id) it.copy(status = FileStatus.PENDING, lastError = null) else it }
     }
     override suspend fun enqueueForUpload(id: Long, accountId: Long?, primaryProvider: String?, updatedAt: Long) {}
+    override suspend fun bulkEnqueueForUpload(ids: List<Long>, accountId: Long?, primaryProvider: String?, updatedAt: Long) {}
+    override suspend fun bulkRemoveFromQueue(ids: List<Long>, updatedAt: Long) {}
     override suspend fun removeFromQueue(id: Long, updatedAt: Long) {}
     override suspend fun clearAllQueuedToLocalOnly(updatedAt: Long) {}
     override suspend fun markLocalDeleted(id: Long, updatedAt: Long) {}

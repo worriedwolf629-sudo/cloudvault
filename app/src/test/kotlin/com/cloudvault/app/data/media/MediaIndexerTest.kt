@@ -176,6 +176,8 @@ private class InMemoryFileRecordDao : FileRecordDao {
     override suspend fun markFailed(id: Long, error: String?, updatedAt: Long) {}
     override suspend fun resetToPending(id: Long, updatedAt: Long) {}
     override suspend fun enqueueForUpload(id: Long, accountId: Long?, primaryProvider: String?, updatedAt: Long) {}
+    override suspend fun bulkEnqueueForUpload(ids: List<Long>, accountId: Long?, primaryProvider: String?, updatedAt: Long) {}
+    override suspend fun bulkRemoveFromQueue(ids: List<Long>, updatedAt: Long) {}
     override suspend fun removeFromQueue(id: Long, updatedAt: Long) {}
     override suspend fun clearAllQueuedToLocalOnly(updatedAt: Long) {}
     override suspend fun markLocalDeleted(id: Long, updatedAt: Long) {}
