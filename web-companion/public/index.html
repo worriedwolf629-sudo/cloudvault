@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>CloudVault — The Vault of Infinite Storage</title>
+  <title>CloudVault — Unified Cloud Gallery</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -13,118 +13,78 @@
 <body>
   <input type="file" id="globalFileInput" multiple hidden>
 
-  <!-- Minimalist Editorial Top Navigation (mirrors reference arch layout) -->
+  <!-- Minimalist Editorial Top Bar: 1. Gallery, 2. Dashboard, 3. Settings -->
   <header class="site-header" id="siteHeader">
-    <a href="#hero" class="wordmark" aria-label="CloudVault home">cv</a>
+    <button type="button" class="wordmark" data-page="gallery" aria-label="CloudVault Gallery home">cv</button>
 
-    <nav class="top-nav" aria-label="Primary sections">
-      <button type="button" class="top-nav-item" data-jump="hero" aria-current="page">
-        <span>The Vault</span>
-        <span>of Infinite</span>
-      </button>
-      <button type="button" class="top-nav-item" data-jump="gallery">
-        <span>Unified</span>
+    <nav class="top-nav" aria-label="Primary pages">
+      <button type="button" class="top-nav-item" data-page="gallery" aria-current="page">
+        <span>01 / Unified</span>
         <span>Gallery</span>
       </button>
-      <button type="button" class="top-nav-item" data-jump="dashboard">
-        <span>Storage</span>
-        <span>Snapshot</span>
+      <button type="button" class="top-nav-item" data-page="dashboard">
+        <span>02 / Storage</span>
+        <span>Dashboard <em class="nav-dot-count" id="navQueueCount" hidden>0</em></span>
       </button>
-      <button type="button" class="top-nav-item" data-jump="queue">
-        <span>Sync Queue</span>
-        <span>&amp; Activity <em class="nav-dot-count" id="navQueueCount" hidden>0</em></span>
-      </button>
-      <button type="button" class="top-nav-item" data-jump="settings">
-        <span>Routing &amp;</span>
-        <span>Security</span>
-      </button>
-      <button type="button" class="top-nav-item" id="navAccountsBtn">
-        <span>Connected</span>
-        <span>Accounts</span>
+      <button type="button" class="top-nav-item" data-page="settings">
+        <span>03 / Setup &amp;</span>
+        <span>Settings</span>
       </button>
     </nav>
 
-    <button type="button" class="cta-pill" id="globalUploadBtn">
-      <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/>
-      </svg>
-      <span>UPLOAD FILES</span>
-    </button>
+    <div class="header-actions">
+      <button type="button" class="btn-ghost-arch" id="headerAccountsBtn">Connect Accounts</button>
+      <button type="button" class="cta-pill" id="globalUploadBtn">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/>
+        </svg>
+        <span>UPLOAD FILES</span>
+      </button>
+    </div>
   </header>
 
-  <!-- Thin Left-Edge Vertical Scroll Track -->
-  <div class="scroll-rail" aria-hidden="true">
-    <div class="scroll-rail-thumb" id="scrollRailThumb"></div>
+  <!-- Compact Atmospheric Cavern-Portal Header Strip (keeps full Gallery visible immediately!) -->
+  <div class="portal-banner" aria-hidden="true">
+    <div class="portal-banner-media"></div>
+    <div class="portal-banner-scrim"></div>
+    <div class="portal-banner-content">
+      <div>
+        <p class="portal-eyebrow">LIVE LOCAL BACKEND • GOOGLE DRIVE POOL &amp; TELEGRAM MTPROTO</p>
+        <h1 class="portal-title" id="portalPageTitle">The Vault of Infinite</h1>
+      </div>
+      <div class="portal-metrics">
+        <div><span>STRATEGY</span><strong id="stripStrategy">SMART_TIERED</strong></div>
+        <div><span>DRIVE POOL</span><strong id="stripPool">0 linked</strong></div>
+        <div><span>STORED</span><strong id="stripTotal">0 B</strong></div>
+      </div>
+    </div>
   </div>
 
-  <!-- FULL-BLEED CINEMATIC HERO -->
-  <section class="hero" id="hero" aria-label="CloudVault overview">
-    <div class="hero-media" aria-hidden="true"></div>
-    <div class="hero-scrim" aria-hidden="true"></div>
-
-    <div class="hero-content">
-      <div class="hero-left">
-        <p class="hero-eyebrow">DISCOVER WHAT LIES BEYOND PHONE STORAGE</p>
-        <h1 class="hero-title">The Vault<br>of Infinite</h1>
-      </div>
-
-      <div class="hero-right">
-        <p class="hero-caption">
-          Experience CloudVault<br>
-          Drive Pool &amp; Telegram MTProto
-        </p>
-        <div class="hero-actions">
-          <button type="button" class="hero-link-btn" data-jump="gallery">Enter Workspace ↓</button>
-          <button type="button" class="hero-link-btn hero-link-muted" id="heroConnectBtn">Connect Accounts</button>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- LIVE EDITORIAL WORKSPACE -->
+  <!-- MAIN 3-PAGE WORKSPACE -->
   <main class="workspace" id="workspace">
-    <!-- Subtle Live Telemetry Strip -->
-    <div class="status-strip" id="statusStrip" aria-label="Live backend summary">
-      <div class="status-item">
-        <span class="status-label">BACKEND</span>
-        <span class="status-val"><span class="live-dot" aria-hidden="true"></span>Live Local • 127.0.0.1</span>
-      </div>
-      <div class="status-item">
-        <span class="status-label">STRATEGY</span>
-        <span class="status-val" id="stripStrategy">SMART_TIERED</span>
-      </div>
-      <div class="status-item">
-        <span class="status-label">DRIVE POOL</span>
-        <span class="status-val" id="stripPool">0 accounts linked</span>
-      </div>
-      <div class="status-item">
-        <span class="status-label">STORED</span>
-        <span class="status-val" id="stripTotal">0 B</span>
-      </div>
-    </div>
-
-    <!-- SECTION 1: UNIFIED GALLERY -->
-    <section class="editorial-section" id="section-gallery" aria-labelledby="galleryHeading">
-      <div class="section-head">
+    <!-- PAGE 1: COMPLETE GALLERY (Opens immediately on load!) -->
+    <section class="page" id="page-gallery" aria-label="Unified Gallery">
+      <div class="page-head">
         <div>
-          <p class="section-eyebrow">01 / LOCAL SQLITE INDEX</p>
-          <h2 id="galleryHeading">Unified Gallery</h2>
-          <p class="section-sub">Zero remote API calls to render the grid. Drop files to deduplicate by SHA-256 and stream over HTTP 206 Range.</p>
+          <p class="section-eyebrow">01 / INSTANT LOCAL SQLITE GALLERY</p>
+          <h2>All Photos, Videos, Music &amp; Files</h2>
+          <p class="section-sub">Rendered straight from your local index — zero slow API waits. Drop any file below to deduplicate by SHA-256 and stream with HTTP 206 Range.</p>
         </div>
-        <div class="section-actions">
+        <div class="row-actions">
           <button type="button" class="btn btn-outline" id="scanWatchBtn">Scan Watch Folders</button>
-          <button type="button" class="btn btn-primary" id="galleryUploadBtn">+ Add Media</button>
+          <button type="button" class="btn btn-outline" id="galleryTutorialBtn">How to Connect?</button>
+          <button type="button" class="btn btn-primary" id="galleryUploadBtn">+ Add Files</button>
         </div>
       </div>
 
       <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop files here or click to upload">
-        <div class="dropzone-title">Drop photos, videos, audio, RAW (.dng), or documents into the vault</div>
-        <div class="dropzone-sub">Automatically routed across your Google Drive Pool and private Telegram MTProto channel</div>
+        <div class="dropzone-title">Drop photos, videos, music, RAW (.dng), or PDFs right here</div>
+        <div class="dropzone-sub">Automatically sorted between your Google Drive Pool and your private Telegram vault</div>
       </div>
 
       <div class="editorial-tabs-bar">
         <div class="tablist" role="tablist" aria-label="Gallery media categories">
-          <button type="button" role="tab" id="tab-photos" aria-selected="true" data-gallery-tab="photos">Photos &amp; Video</button>
+          <button type="button" role="tab" id="tab-photos" aria-selected="true" data-gallery-tab="photos">Photos &amp; Video (<span id="photosCount">0</span>)</button>
           <button type="button" role="tab" id="tab-music" aria-selected="false" data-gallery-tab="music">Music (<span id="musicCount">0</span>)</button>
           <button type="button" role="tab" id="tab-docs" aria-selected="false" data-gallery-tab="docs">Docs &amp; Files (<span id="docsCount">0</span>)</button>
         </div>
@@ -145,17 +105,20 @@
       <div id="panel-docs" role="tabpanel" aria-labelledby="tab-docs" class="tab-panel" hidden="until-found">
         <div id="docsListContainer" class="list-stack"></div>
       </div>
+
+      <!-- Kid-friendly quick-start guide strip shown cleanly below gallery when no accounts are linked -->
+      <div id="galleryQuickStart" class="quick-start-wrap"></div>
     </section>
 
-    <!-- SECTION 2: STORAGE SNAPSHOT (DASHBOARD) -->
-    <section class="editorial-section" id="section-dashboard" aria-labelledby="dashboardHeading">
-      <div class="section-head">
+    <!-- PAGE 2: DASHBOARD (Storage Snapshot + Sync Queue + Connected Accounts + Free Up Space) -->
+    <section class="page" id="page-dashboard" aria-label="Storage Dashboard" hidden>
+      <div class="page-head">
         <div>
-          <p class="section-eyebrow">02 / CAPACITY &amp; POOLED QUOTAS</p>
-          <h2 id="dashboardHeading">Storage Snapshot</h2>
-          <p class="section-sub">Combined Google Drive pool usage, real <code>about.get</code> quotas, Telegram unlimited vault, and verified cleanup.</p>
+          <p class="section-eyebrow">02 / STORAGE DASHBOARD &amp; SYNC QUEUE</p>
+          <h2>Capacity, Quotas &amp; Live Uploads</h2>
+          <p class="section-sub">Real Google Drive <code>about.get</code> quotas, Telegram private channel vault, live SSE upload progress, and safe cleanup verification.</p>
         </div>
-        <div class="section-actions">
+        <div class="row-actions">
           <button type="button" class="btn btn-outline" id="syncQuotasBtn">Sync Real Quotas</button>
           <button type="button" class="btn btn-primary" id="openAccountsBtn">Manage Accounts</button>
         </div>
@@ -163,25 +126,13 @@
       <div id="dashboardContainer" class="stack-lg"></div>
     </section>
 
-    <!-- SECTION 3: SYNC QUEUE & ACTIVITY -->
-    <section class="editorial-section" id="section-queue" aria-labelledby="queueHeading">
-      <div class="section-head">
+    <!-- PAGE 3: SETTINGS (3 Complete ELI5 Tutorials + BYO Credentials + Router + Encryption + Watch Folders) -->
+    <section class="page" id="page-settings" aria-label="Setup and Settings" hidden>
+      <div class="page-head">
         <div>
-          <p class="section-eyebrow">03 / BACKGROUND TRANSFERS</p>
-          <h2 id="queueHeading">Sync Queue &amp; Activity</h2>
-          <p class="section-sub">Live SSE progress, exponential backoff retry scheduling, concurrency controls, and encrypted DB snapshots.</p>
-        </div>
-      </div>
-      <div id="queueContainer" class="stack-lg"></div>
-    </section>
-
-    <!-- SECTION 4: ROUTING, ENCRYPTION & BYO CREDENTIALS -->
-    <section class="editorial-section" id="section-settings" aria-labelledby="settingsHeading">
-      <div class="section-head">
-        <div>
-          <p class="section-eyebrow">04 / POLICY &amp; ZERO-KNOWLEDGE SECURITY</p>
-          <h2 id="settingsHeading">Routing &amp; Security</h2>
-          <p class="section-sub">BYO credentials encrypted locally with AES-256-GCM (<code>data/master.key</code>, mode 0600). Never logged or committed.</p>
+          <p class="section-eyebrow">03 / STEP-BY-STEP SETUP &amp; SECURITY</p>
+          <h2>Tutorials, Credentials &amp; Routing</h2>
+          <p class="section-sub">Easy step-by-step guides with direct links for Telegram, Google Drive OAuth, and Refresh Tokens — inspired by TeleDrive &amp; Teldrive.</p>
         </div>
       </div>
       <div id="settingsContainer" class="stack-lg"></div>
@@ -189,7 +140,7 @@
 
     <footer class="site-footer">
       <div class="footer-brand">cv <span>CloudVault Web Companion</span></div>
-      <div class="footer-note">Same 1 MiB AES-256-GCM wire format as CloudVault Android • Bound strictly to <code>127.0.0.1</code></div>
+      <div class="footer-note">Same 1 MiB AES-256-GCM wire format as CloudVault Android • Bound strictly to <code>127.0.0.1:8765</code></div>
     </footer>
   </main>
 
@@ -204,7 +155,7 @@
     <div id="viewerBody" class="dialog-body"></div>
   </dialog>
 
-  <dialog id="accountsDialog" closedby="any" aria-labelledby="accountsTitle">
+  <dialog id="accountsDialog" class="dialog-wide" closedby="any" aria-labelledby="accountsTitle">
     <div class="dialog-header">
       <h1 id="accountsTitle">Connected Storage Accounts</h1>
       <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close accounts">✕</button></form>
@@ -212,18 +163,26 @@
     <div id="accountsBody" class="dialog-body"></div>
   </dialog>
 
-  <dialog id="telegramDialog" closedby="any" aria-labelledby="telegramTitle">
+  <dialog id="telegramDialog" class="dialog-wide" closedby="any" aria-labelledby="telegramTitle">
     <div class="dialog-header">
-      <h1 id="telegramTitle">Connect Telegram Vault (MTProto)</h1>
+      <h1 id="telegramTitle">Connect Telegram Vault (Step-by-Step)</h1>
       <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close Telegram setup">✕</button></form>
     </div>
     <div id="telegramBody" class="dialog-body"></div>
   </dialog>
 
-  <dialog id="byoDriveDialog" closedby="any" aria-labelledby="byoDriveTitle">
+  <dialog id="driveOAuthDialog" class="dialog-wide" closedby="any" aria-labelledby="driveOAuthTitle">
     <div class="dialog-header">
-      <h1 id="byoDriveTitle">Link Google Drive via Refresh Token</h1>
-      <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close Drive token dialog">✕</button></form>
+      <h1 id="driveOAuthTitle">Connect Google Drive (OAuth Step-by-Step)</h1>
+      <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close Google Drive guide">✕</button></form>
+    </div>
+    <div id="driveOAuthBody" class="dialog-body"></div>
+  </dialog>
+
+  <dialog id="byoDriveDialog" class="dialog-wide" closedby="any" aria-labelledby="byoDriveTitle">
+    <div class="dialog-header">
+      <h1 id="byoDriveTitle">Google Drive Refresh Token (Step-by-Step)</h1>
+      <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close Refresh Token dialog">✕</button></form>
     </div>
     <div id="byoDriveBody" class="dialog-body"></div>
   </dialog>

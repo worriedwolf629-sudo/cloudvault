@@ -1,9 +1,12 @@
-// CloudVault Live Editorial Web Companion — 100% wired to local real backend APIs
+// CloudVault Live Web Companion — Gallery-First 3-Page Edition with ELI5 Tutorials
 (() => {
   const GB = 1024 ** 3;
   const MB = 1024 ** 2;
   const UNLIMITED = 10 ** 15;
   const CHART_COLORS = ["#A9D482", "#E5B95C", "#B7D5DC", "#7AA86E", "#C9963B", "#7FA6B0"];
+  const ANDROID_SHA1 = "B6:EF:DB:FD:CC:A5:56:D3:55:88:51:C0:C1:7E:B7:89:E4:11:34:C9";
+  const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+  const OAUTH_PLAYGROUND_URI = "https://developers.google.com/oauthplayground";
 
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -11,11 +14,14 @@
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
+  const redirectUri = () => `${location.origin}/api/auth/google/callback`;
+
   let appState = {
     settings: {}, accounts: [],
     drivePoolSummary: { accountCount: 0, totalBytes: 0, usedBytes: 0, effectiveCapBytes: 0, freeBytes: 0, utilizationRatio: 1 },
     files: [], queue: [], folderRoutes: [],
   };
+  let activePage = "gallery";
   let sourceFilter = "ALL";
   let tgAuthToken = null;
   let tgNeedsPassword = false;
@@ -35,6 +41,15 @@
     $("#toastHost").appendChild(el);
     setTimeout(() => el.remove(), 4200);
   }
+
+  // Global one-click copy handler for any [data-copy] button
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-copy]");
+    if (!btn) return;
+    navigator.clipboard?.writeText(btn.dataset.copy)
+      .then(() => toast(`Copied: ${btn.dataset.copy.slice(0, 48)}`))
+      .catch(() => toast("Could not copy automatically — select text manually."));
+  });
 
   async function api(url, opts = {}) {
     const res = await fetch(url, {
@@ -61,47 +76,155 @@
     }
   }
 
-  // ---------- Scroll Chrome (header frost + left scroll track + active nav spy) ----------
-  const header = $("#siteHeader");
-  const railThumb = $("#scrollRailThumb");
-  const sectionMap = [
-    ["hero", $("#hero")],
-    ["gallery", $("#section-gallery")],
-    ["dashboard", $("#section-dashboard")],
-    ["queue", $("#section-queue")],
-    ["settings", $("#section-settings")],
-  ];
-
-  function updateScrollChrome() {
-    const y = window.scrollY;
-    header.classList.toggle("scrolled", y > 40);
-    const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-    const ratio = Math.min(1, Math.max(0, y / maxScroll));
-    railThumb.style.transform = `translateY(${ratio * 525}%)`;
-
-    let activeKey = "hero";
-    const probe = y + window.innerHeight * 0.34;
-    for (const [key, el] of sectionMap) {
-      if (el && el.offsetTop <= probe) activeKey = key;
-    }
-    $$("[data-jump]").forEach((btn) => {
-      if (btn.classList.contains("top-nav-item")) {
-        if (btn.dataset.jump === activeKey) btn.setAttribute("aria-current", "page");
-        else btn.removeAttribute("aria-current");
-      }
-    });
+  // ---------- ELI5 Tutorial HTML Builders (Shared across Cards & Wizards) ----------
+  function copyRowHtml(label, value) {
+    return `
+      <div class="copy-box">
+        <div><small style="display:block;color:var(--ink-subtle);font-size:0.66rem;text-transform:uppercase">${esc(label)}</small><code>${esc(value)}</code></div>
+        <button type="button" class="btn btn-outline btn-sm" data-copy="${esc(value)}">Copy</button>
+      </div>
+    `;
   }
-  window.addEventListener("scroll", updateScrollChrome, { passive: true });
-  updateScrollChrome();
 
-  $$("[data-jump]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const target = btn.dataset.jump === "hero" ? $("#hero") : $(`#section-${btn.dataset.jump}`);
-      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  function telegramTutorialHtml() {
+    return `
+      <div class="teledrive-badge">TeleDrive + Teldrive Style • Runtime Encrypted Keys</div>
+      <div class="eli5-note">
+        <strong>Imagine you are 5:</strong> Telegram gives you a giant secret locker for free! To open it from CloudVault, you just ask Telegram for your own <strong>Membership Card</strong> (two tiny secrets: <code>API ID</code> and <code>API Hash</code>). Your card stays locked on this computer—nobody else shares it or slows it down.
+      </div>
+      <ol class="step-list">
+        <li class="step-item">
+          <span class="step-num mist">1</span>
+          <div><strong>Open Telegram's secret card maker &amp; log in</strong> using your phone number (with country code like <code>+91...</code>). Telegram sends a login code inside your Telegram app!
+            <br><a class="step-link" href="https://my.telegram.org/auth" target="_blank" rel="noopener noreferrer">Open my.telegram.org/auth ↗</a>
+          </div>
+        </li>
+        <li class="step-item">
+          <span class="step-num mist">2</span>
+          <div><strong>Click "API development tools"</strong> and fill in anything simple:
+            <br>App title: <code>CloudVault</code> &nbsp;•&nbsp; Short name: <code>cloudvault</code> &nbsp;•&nbsp; Platform: <code>Desktop</code>
+            <br><a class="step-link" href="https://my.telegram.org/apps" target="_blank" rel="noopener noreferrer">Open my.telegram.org/apps ↗</a>
+          </div>
+        </li>
+        <li class="step-item">
+          <span class="step-num mist">3</span>
+          <div><strong>Copy two boxes:</strong> the short numbers called <strong>App api_id</strong> and the long letters called <strong>App api_hash</strong>. Paste both into CloudVault — they are encrypted straight onto your laptop (never hardcoded or sent anywhere except Telegram!).</div>
+        </li>
+        <li class="step-item">
+          <span class="step-num mist">4</span>
+          <div><strong>Type your phone number → Send Code → enter OTP</strong> (and your 2FA password if you have one turned on).</div>
+        </li>
+        <li class="step-item">
+          <span class="step-num mist">5</span>
+          <div><strong>Pick or auto-create a private channel!</strong> Just like Teldrive, CloudVault can create a locked private channel called <code>CloudVault Private Vault</code> automatically so only you can see your backed-up files.</div>
+        </li>
+      </ol>
+    `;
+  }
+
+  function driveOAuthTutorialHtml() {
+    return `
+      <div class="eli5-note">
+        <strong>Imagine you are 5:</strong> You want Google Drive to let CloudVault drop your photos inside its own neat box (<code>CloudVault/</code>). So we make a free <strong>VIP Name Tag</strong> at Google, check one box for Google Drive, and tell Google "Hey, these are my own Gmail accounts!"
+      </div>
+      <ol class="step-list">
+        <li class="step-item">
+          <span class="step-num">1</span>
+          <div><strong>Make a folder (Project)</strong> at Google Cloud and name it <code>CloudVault</code>. (It's free—no credit card needed!)
+            <br><a class="step-link" href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Open New Project Page ↗</a>
+          </div>
+        </li>
+        <li class="step-item">
+          <span class="step-num">2</span>
+          <div><strong>Turn ON the Google Drive switch:</strong> pick your new <code>CloudVault</code> project at the top, then click the blue <strong>Enable</strong> button.
+            <br><a class="step-link" href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer">Open Google Drive API Page ↗</a>
+          </div>
+        </li>
+        <li class="step-item">
+          <span class="step-num">3</span>
+          <div><strong>Make the app Name Tag (Consent Screen):</strong> click <em>Get Started</em> → App name: <code>CloudVault</code> → pick your Gmail → choose <strong>External</strong> → Save.
+            <br><a class="step-link" href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">Open Google Auth Overview ↗</a>
+          </div>
+        </li>
+        <li class="step-item">
+          <span class="step-num">4</span>
+          <div><strong>Add your Gmail(s) to the Guest List:</strong> under <strong>Test users</strong>, click <strong>+ Add users</strong> and type EVERY Gmail account you want to connect!
+            <br><a class="step-link" href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer">Open Audience / Test Users ↗</a>
+          </div>
+        </li>
+        <li class="step-item">
+          <span class="step-num">5</span>
+          <div><strong>Create a "Web application" Client</strong> and paste this exact <strong>Authorized redirect URI</strong> below, then copy the <strong>Client ID</strong> &amp; <strong>Client Secret</strong> into CloudVault!
+            <br><a class="step-link" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Open OAuth Clients Page ↗</a>
+            ${copyRowHtml("Laptop Redirect URI (paste this exact line)", redirectUri())}
+          </div>
+        </li>
+      </ol>
+      <details style="margin-top:10px;font-size:0.78rem;color:var(--ink-muted)">
+        <summary style="cursor:pointer;color:var(--ink)">Phone App Tip (for later when installing the APK)</summary>
+        ${copyRowHtml("Android Package Name", "com.cloudvault.app")}
+        ${copyRowHtml("Debug Keystore SHA-1", ANDROID_SHA1)}
+      </details>
+    `;
+  }
+
+  function refreshTokenTutorialHtml() {
+    return `
+      <div class="eli5-note">
+        <strong>Imagine you are 5:</strong> Normal Google logins expire after 1 hour. A <strong>Refresh Token</strong> is like a <strong>spare house key</strong> (it starts with <code>1//...</code>) so CloudVault can quietly unlock your Google Drive anytime without bothering you!
+      </div>
+      <ol class="step-list">
+        <li class="step-item">
+          <span class="step-num amber">1</span>
+          <div><strong>First add Playground's address</strong> inside your Web OAuth client's <em>Authorized redirect URIs</em> (one click below).
+            <br><a class="step-link" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Open OAuth Clients ↗</a>
+            ${copyRowHtml("Add this Redirect URI in Google Cloud", OAUTH_PLAYGROUND_URI)}
+          </div>
+        </li>
+        <li class="step-item">
+          <span class="step-num amber">2</span>
+          <div><strong>Open Google OAuth Playground</strong>, click the <strong>⚙ Gear icon</strong> (top right), check <strong>"Use your own OAuth credentials"</strong>, and paste your Web <strong>Client ID</strong> &amp; <strong>Client Secret</strong>.
+            <br><a class="step-link" href="https://developers.google.com/oauthplayground/" target="_blank" rel="noopener noreferrer">Open OAuth 2.0 Playground ↗</a>
+          </div>
+        </li>
+        <li class="step-item">
+          <span class="step-num amber">3</span>
+          <div><strong>On the left side</strong> ("Input your own scopes"), paste this exact box and click <strong>Authorize APIs</strong> → pick your Gmail → click Allow.
+            ${copyRowHtml("Drive Scope (paste this)", DRIVE_SCOPE)}
+          </div>
+        </li>
+        <li class="step-item">
+          <span class="step-num amber">4</span>
+          <div><strong>Click "Exchange authorization code for tokens"</strong>, then copy the <strong>Refresh token</strong> (starts with <code>1//</code>) and paste it here!</div>
+        </li>
+      </ol>
+    `;
+  }
+
+  // ---------- 3-Page Navigation: 1. Gallery, 2. Dashboard, 3. Settings ----------
+  function switchPage(name) {
+    activePage = name;
+    $$(".page").forEach((p) => { p.hidden = p.id !== `page-${name}`; });
+    $$(".top-nav-item[data-page]").forEach((b) => {
+      if (b.dataset.page === name) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
     });
-  });
+    const titles = {
+      gallery: "The Vault of Infinite",
+      dashboard: "Storage Snapshot & Queue",
+      settings: "Setup Tutorials & Security",
+    };
+    $("#portalPageTitle").textContent = titles[name] || "CloudVault";
+    window.scrollTo({ top: 0, behavior: "instant" });
+    renderAll();
+  }
 
-  // ---------- Gallery Tabs (accessible + hidden="until-found") ----------
+  $$("[data-page]").forEach((b) => b.addEventListener("click", () => switchPage(b.dataset.page)));
+  $("#galleryTutorialBtn").addEventListener("click", () => switchPage("settings"));
+  $("#headerAccountsBtn").addEventListener("click", openAccountsDialog);
+  $("#openAccountsBtn").addEventListener("click", openAccountsDialog);
+
+  // ---------- Gallery Sub-Tabs ----------
   const galleryTabs = $$("[data-gallery-tab]");
   function selectGalleryTab(key, focus = false) {
     galleryTabs.forEach((tab) => {
@@ -134,7 +257,7 @@
     renderGallery();
   }));
 
-  // ---------- Uploads & Dropzone ----------
+  // ---------- Uploads ----------
   async function uploadFiles(fileList) {
     if (!fileList?.length) return;
     const fd = new FormData();
@@ -143,18 +266,14 @@
     try {
       const res = await api("/api/files/upload", { method: "POST", body: fd });
       const dupes = res.results.filter((r) => r.duplicate).length;
-      toast(`Added ${res.results.length - dupes} file(s)${dupes ? `, skipped ${dupes} SHA-256 duplicate(s)` : ""}.`);
+      toast(`Added ${res.results.length - dupes} file(s)${dupes ? `, skipped ${dupes} duplicate(s)` : ""}.`);
       await refreshState();
-      $("#section-gallery").scrollIntoView({ behavior: "smooth" });
     } catch (err) { toast(`Upload error: ${err.message}`); }
   }
 
   $("#globalUploadBtn").addEventListener("click", () => $("#globalFileInput").click());
   $("#galleryUploadBtn").addEventListener("click", () => $("#globalFileInput").click());
-  $("#globalFileInput").addEventListener("change", (e) => {
-    uploadFiles(e.target.files);
-    e.target.value = "";
-  });
+  $("#globalFileInput").addEventListener("change", (e) => { uploadFiles(e.target.files); e.target.value = ""; });
 
   const dz = $("#dropzone");
   dz.addEventListener("click", () => $("#globalFileInput").click());
@@ -166,7 +285,7 @@
   $("#scanWatchBtn").addEventListener("click", async () => {
     try {
       const res = await api("/api/files/scan-folders", { method: "POST" });
-      toast(`Scanned ${res.scanned}: added ${res.added}, duplicates skipped ${res.duplicates}${res.errors?.length ? ` (${res.errors.length} warnings)` : ""}.`);
+      toast(`Scanned ${res.scanned}: added ${res.added}, dupes ${res.duplicates}${res.errors?.length ? ` (${res.errors.length} warning)` : ""}.`);
       await refreshState();
     } catch (err) { toast(err.message); }
   });
@@ -180,13 +299,7 @@
     } catch (err) { toast(err.message); }
   });
 
-  $("#navAccountsBtn").addEventListener("click", openAccountsDialog);
-  $("#heroConnectBtn").addEventListener("click", openAccountsDialog);
-  $("#openAccountsBtn").addEventListener("click", openAccountsDialog);
-
-  function accountById(id) {
-    return appState.accounts.find((a) => a.id === id) || null;
-  }
+  function accountById(id) { return appState.accounts.find((a) => a.id === id) || null; }
   function sourceBadge(f) {
     if (f.status !== "UPLOADED") return { cls: "local", text: f.status };
     const acc = accountById(f.targetAccountId);
@@ -198,22 +311,20 @@
     appState = await api("/api/state");
     renderAll();
   }
-
   function connectEvents() {
     const es = new EventSource("/api/events");
     es.addEventListener("queue", () => refreshState().catch(() => {}));
   }
 
-  // ---------- Strip ----------
-  function renderStrip() {
-    const p = appState.drivePoolSummary || { accountCount: 0, freeBytes: 0, utilizationRatio: 0 };
+  function renderBannerStrip() {
+    const p = appState.drivePoolSummary || { accountCount: 0, freeBytes: 0 };
     const uploaded = appState.files.filter((f) => f.status === "UPLOADED");
     const totalStored = appState.accounts.reduce((s, acc) => {
       const fileSum = uploaded.filter((f) => f.targetAccountId === acc.id).reduce((x, f) => x + f.sizeBytes, 0);
       return s + Math.max(acc.appUsedBytes || 0, fileSum);
     }, 0);
     $("#stripStrategy").textContent = appState.settings.routingStrategy || "SMART_TIERED";
-    $("#stripPool").textContent = p.accountCount ? `${p.accountCount} linked • ${formatBytes(p.freeBytes)} free` : "0 accounts linked";
+    $("#stripPool").textContent = p.accountCount ? `${p.accountCount} • ${formatBytes(p.freeBytes)} free` : "0 linked";
     $("#stripTotal").textContent = formatBytes(totalStored);
 
     const activeQ = appState.files.filter((f) => f.status !== "UPLOADED").length;
@@ -222,11 +333,47 @@
     badge.hidden = activeQ === 0;
   }
 
-  // ---------- Gallery ----------
+  // ---------- 3 Tutorial Cards Strip Helper ----------
+  function renderTutorialCardsHtml() {
+    return `
+      <div class="grid-3">
+        <div class="card card-hero">
+          <h3>1. Google Drive (OAuth)</h3>
+          <p style="margin:0 0 10px;color:var(--ink-muted);font-size:0.84rem">Easiest way! Click once to sign in to 1, 2, or 10 Gmail accounts and pool their free space.</p>
+          <div class="row-actions">
+            <button type="button" class="btn btn-accent btn-sm" data-open-drive-oauth>Open Guide &amp; Connect →</button>
+          </div>
+        </div>
+        <div class="card card-pool">
+          <h3>2. Google Drive (Refresh Token)</h3>
+          <p style="margin:0 0 10px;color:var(--ink-muted);font-size:0.84rem">Advanced "spare key" method using Google OAuth Playground so uploads never expire.</p>
+          <div class="row-actions">
+            <button type="button" class="btn btn-amber btn-sm" data-open-byo-drive>Open Guide &amp; Paste Key →</button>
+          </div>
+        </div>
+        <div class="card card-tg">
+          <h3>3. Telegram Unlimited Vault</h3>
+          <p style="margin:0 0 10px;color:var(--ink-muted);font-size:0.84rem">TeleDrive/Teldrive-style private channel storage using your own free <code>API ID</code> &amp; <code>API Hash</code>.</p>
+          <div class="row-actions">
+            <button type="button" class="btn btn-mist btn-sm" data-open-tg-wizard>Open Guide &amp; Connect →</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function wireTutorialCardButtons(root = document) {
+    $$("[data-open-drive-oauth]", root).forEach((b) => b.addEventListener("click", openDriveOAuthDialog));
+    $$("[data-open-byo-drive]", root).forEach((b) => b.addEventListener("click", openByoDriveDialog));
+    $$("[data-open-tg-wizard]", root).forEach((b) => b.addEventListener("click", openTelegramAuthDialog));
+  }
+
+  // ---------- PAGE 1: GALLERY ----------
   function renderGallery() {
     const visual = appState.files.filter((f) => f.category === "IMAGE" || f.category === "VIDEO");
     const audio = appState.files.filter((f) => f.category === "AUDIO");
     const docs = appState.files.filter((f) => f.category === "DOCUMENT");
+    $("#photosCount").textContent = String(visual.length);
     $("#musicCount").textContent = String(audio.length);
     $("#docsCount").textContent = String(docs.length);
 
@@ -240,18 +387,18 @@
     if (!filtered.length) {
       $("#photosGridContainer").innerHTML = `
         <div class="card empty-state">
-          <h3>${appState.accounts.length ? "Your vault is ready" : "Begin by linking your cloud storage"}</h3>
+          <h3>${appState.accounts.length ? "Drop your first file to see it appear here" : "Pick one of the 3 easy guides below to connect storage"}</h3>
           <p>${appState.accounts.length
-            ? "Drop photos, videos, RAW (.dng), audio, or documents above to watch live routing across Google Drive Pool & Telegram MTProto."
-            : "Connect one or more Google Drive accounts (drive.file scope) and your Telegram account (MTProto), then drop real files to test uploads, streaming, and encryption."}</p>
+            ? "Uploads are SHA-256 deduplicated, optionally encrypted with AES-256-GCM, and streamed instantly with HTTP 206 Range."
+            : "Every guide explains the steps like you're 5 years old, with direct links to the exact Google & Telegram pages."}</p>
           <div class="row-actions">
-            <button type="button" class="btn btn-primary" id="emptyAccBtn">Connect Accounts</button>
-            <button type="button" class="btn btn-outline" id="emptyUploadBtn">Choose Files</button>
+            <button type="button" class="btn btn-primary" id="emptyUploadBtn">+ Upload Files</button>
+            <button type="button" class="btn btn-outline" id="emptyAccBtn">Connected Accounts</button>
           </div>
         </div>
       `;
-      $("#emptyAccBtn").addEventListener("click", openAccountsDialog);
       $("#emptyUploadBtn").addEventListener("click", () => $("#globalFileInput").click());
+      $("#emptyAccBtn").addEventListener("click", openAccountsDialog);
     } else {
       $("#photosGridContainer").innerHTML = `
         <div class="media-grid">
@@ -289,7 +436,7 @@
           <small style="color:var(--ink-muted)">${formatBytes(t.sizeBytes)} ${t.encryptionMetadata ? "• 🔒 AES-256-GCM" : ""} • <a href="/api/files/${t.id}/download">Download</a></small>
         </div>
       `;
-    }).join("") : `<div class="card empty-state"><p>No audio files stored yet.</p></div>`;
+    }).join("") : `<div class="card empty-state"><p>No music/audio files yet. Drop any MP3, FLAC, M4A, or WAV above.</p></div>`;
 
     $("#docsListContainer").innerHTML = docs.length ? docs.map((d) => {
       const b = sourceBadge(d);
@@ -304,9 +451,20 @@
           <button type="button" class="btn btn-outline btn-sm" data-open-id="${d.id}">Details</button>
         </div>
       `;
-    }).join("") : `<div class="card empty-state"><p>No documents stored yet.</p></div>`;
+    }).join("") : `<div class="card empty-state"><p>No documents yet. Drop any PDF, ZIP, APK, or RAW file above.</p></div>`;
 
     $$("[data-open-id]").forEach((el) => el.addEventListener("click", () => openViewer(Number(el.dataset.openId))));
+
+    // Show quick-start tutorial cards neatly below Gallery
+    $("#galleryQuickStart").innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px">
+        <p class="section-eyebrow" style="margin:0">QUICK CONNECT WIZARDS (ALL 3 METHODS)</p>
+        <button type="button" class="btn btn-outline btn-sm" id="viewAllGuidesBtn">Read Full Tutorials in Settings</button>
+      </div>
+      ${renderTutorialCardsHtml()}
+    `;
+    wireTutorialCardButtons($("#galleryQuickStart"));
+    $("#viewAllGuidesBtn").addEventListener("click", () => switchPage("settings"));
   }
 
   function openViewer(id) {
@@ -339,7 +497,7 @@
     $("#delLocalOnlyBtn").addEventListener("click", async () => {
       await api(`/api/files/${f.id}`, { method: "DELETE" });
       $("#viewerDialog").close();
-      toast("Removed from local index.");
+      toast("Removed from index.");
       await refreshState();
     });
     $("#delRemoteBtn")?.addEventListener("click", async () => {
@@ -351,47 +509,52 @@
     $("#viewerDialog").showModal();
   }
 
-  // ---------- Dashboard ----------
+  // ---------- PAGE 2: DASHBOARD (Capacity + Sync Queue + Connected Accounts + Quick Guides) ----------
   function renderDashboard() {
+    const s = appState.settings;
     const uploaded = appState.files.filter((f) => f.status === "UPLOADED");
-    const queued = appState.files.filter((f) => f.status === "PENDING" || f.status === "UPLOADING").length;
+    const pending = appState.files.filter((f) => f.status === "PENDING").length;
+    const uploading = appState.files.filter((f) => f.status === "UPLOADING").length;
     const failed = appState.files.filter((f) => f.status === "FAILED").length;
     const reclaimable = uploaded.filter((f) => !f.localDeleted && f.localManaged);
-    const reclaimBytes = reclaimable.reduce((s, f) => s + f.sizeBytes, 0);
+    const reclaimBytes = reclaimable.reduce((sum, f) => sum + f.sizeBytes, 0);
 
     const perAcc = appState.accounts.map((acc) => ({
       acc,
-      bytes: Math.max(acc.appUsedBytes || 0, uploaded.filter((f) => f.targetAccountId === acc.id).reduce((s, f) => s + f.sizeBytes, 0)),
+      bytes: Math.max(acc.appUsedBytes || 0, uploaded.filter((f) => f.targetAccountId === acc.id).reduce((x, f) => x + f.sizeBytes, 0)),
     }));
-    const totalStored = perAcc.reduce((s, x) => s + x.bytes, 0);
+    const totalStored = perAcc.reduce((sum, x) => sum + x.bytes, 0);
     const pool = appState.drivePoolSummary;
     const poolPct = pool.accountCount ? Math.round(pool.utilizationRatio * 100) : 0;
-    const redirectUri = `${location.origin}/api/auth/google/callback`;
+    const snapTime = s.lastSnapshotAtMillis ? new Date(s.lastSnapshotAtMillis).toLocaleString() : "Never";
 
     $("#dashboardContainer").innerHTML = `
       <div class="grid-2">
         <div class="card card-hero">
-          <div class="status-label">TOTAL STORED VIA CLOUDVAULT</div>
+          <div style="font-size:0.72rem;letter-spacing:0.12em;color:var(--accent);font-weight:600">TOTAL STORED VIA CLOUDVAULT</div>
           <div class="kpi-num">${formatBytes(totalStored)}</div>
-          <div class="kpi-meta"><span>Uploaded: ${uploaded.length}</span><span>Queued: ${queued}</span><span>Failed: ${failed}</span></div>
+          <div class="kpi-meta"><span>Uploaded: ${uploaded.length}</span><span>Pending: ${pending}</span><span>Uploading: ${uploading}</span><span>Failed: ${failed}</span></div>
           <div class="row-actions">
             <button type="button" class="btn btn-primary btn-sm" id="freeSpaceBtn" ${reclaimable.length ? "" : "disabled"}>Free Up Space (${formatBytes(reclaimBytes)})</button>
+            <button type="button" class="btn btn-outline btn-sm" id="qSnapCloudBtn">Backup Index to Cloud</button>
+            <a class="btn btn-outline btn-sm" href="/api/snapshots/export">Download .enc.json</a>
           </div>
+          <small style="display:block;color:var(--ink-subtle);margin-top:8px">Last encrypted DB snapshot: ${esc(snapTime)}</small>
         </div>
         <div class="card card-pool">
           <div style="display:flex;justify-content:space-between;align-items:baseline">
-            <span class="status-label">GOOGLE DRIVE POOL (${pool.accountCount})</span>
-            <span style="font-size:0.86rem;color:var(--amber);font-weight:600">${poolPct}% used</span>
+            <span style="font-size:0.72rem;letter-spacing:0.12em;color:var(--amber);font-weight:600">GOOGLE DRIVE POOL (${pool.accountCount})</span>
+            <span style="font-size:0.85rem;color:var(--amber);font-weight:600">${poolPct}% used</span>
           </div>
           <div class="kpi-num">${pool.accountCount ? formatBytes(pool.freeBytes) : "—"}</div>
-          <div class="kpi-meta"><span>${pool.accountCount ? `Free of ${formatBytes(pool.effectiveCapBytes)} capped capacity` : "Link Google Drive accounts to pool free space"}</span></div>
-          <div class="progress-bar"><div class="progress-fill ${poolPct >= appState.settings.driveOverflowPercent ? "danger" : "warn"}" style="width:${poolPct}%"></div></div>
+          <div class="kpi-meta"><span>${pool.accountCount ? `Free of ${formatBytes(pool.effectiveCapBytes)} capped space` : "No Google Drive accounts linked yet"}</span></div>
+          <div class="progress-bar"><div class="progress-fill ${poolPct >= s.driveOverflowPercent ? "danger" : "warn"}" style="width:${poolPct}%"></div></div>
         </div>
       </div>
 
       ${perAcc.length ? `
         <div class="card">
-          <h3>Per-Account Distribution</h3>
+          <h3>Per-Account Storage Breakdown</h3>
           <div class="breakdown-bar">
             ${perAcc.map((it, i) => `<div class="breakdown-seg" style="width:${totalStored ? ((it.bytes / totalStored) * 100).toFixed(2) : 0}%;background:${CHART_COLORS[i % CHART_COLORS.length]}"></div>`).join("")}
           </div>
@@ -408,12 +571,12 @@
           const pct = isUnlim ? 0 : Math.min(100, Math.round((acc.usedBytes / Math.max(1, cap)) * 100));
           return `
             <div class="card">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px">
                 <strong>${esc(acc.displayName)}</strong>
                 <span class="status-badge ${acc.status.toLowerCase()}">${esc(acc.status)}</span>
               </div>
-              <small style="display:block;color:var(--ink-subtle);margin-bottom:10px">Priority #${acc.priority + 1} • ${esc(acc.accountIdentifier)}</small>
-              <div style="font-size:0.86rem;margin-bottom:8px">App stored: <strong>${formatBytes(acc.appUsedBytes)}</strong></div>
+              <small style="display:block;color:var(--ink-subtle);margin-bottom:8px">Priority #${acc.priority + 1} • ${esc(acc.accountIdentifier)}</small>
+              <div style="font-size:0.84rem;margin-bottom:6px">App stored: <strong>${formatBytes(acc.appUsedBytes)}</strong></div>
               ${isUnlim
                 ? `<small style="color:var(--mist);font-weight:600">Unlimited MTProto vault • Ch: ${esc(acc.channelId || "unselected")}</small>`
                 : `<small style="display:block;color:var(--ink-muted);margin-bottom:6px">Real Drive: ${formatBytes(acc.usedBytes)} / ${formatBytes(acc.totalBytes)}</small>
@@ -423,76 +586,42 @@
         }).join("")}
       </div>
 
-      <div class="grid-2">
-        <div class="card guide-card">
-          <h3>Connect Google Drive (OAuth)</h3>
-          <ol>
-            <li>In Google Cloud Console → <strong>Google Auth platform → Clients</strong>, open your <strong>Web application</strong> client.</li>
-            <li>Add this Authorized redirect URI:
-              <div class="copy-box" style="margin:6px 0"><code>${esc(redirectUri)}</code><button type="button" class="btn btn-outline btn-sm" id="copyRedirectBtn">Copy</button></div>
-            </li>
-            <li>Save Client ID &amp; Secret under <strong>Routing &amp; Security</strong>, then link accounts via <strong>Connected Accounts</strong>.</li>
-          </ol>
-        </div>
-        <div class="card guide-card">
-          <h3>Connect Telegram Vault (MTProto)</h3>
-          <ol>
-            <li>Visit <strong>my.telegram.org</strong> → <em>API development tools</em> and copy your <strong>API ID</strong> &amp; <strong>API Hash</strong>.</li>
-            <li>Click <strong>Connected Accounts → + Connect Telegram</strong>.</li>
-            <li>Enter API ID, API Hash, phone, OTP, and optional 2FA password, then create or pick your private channel.</li>
-          </ol>
-        </div>
-      </div>
-    `;
-
-    $("#copyRedirectBtn")?.addEventListener("click", () => navigator.clipboard?.writeText(redirectUri).then(() => toast("Copied Redirect URI!")));
-    $("#freeSpaceBtn")?.addEventListener("click", openSafeDeleteDialog);
-  }
-
-  // ---------- Queue ----------
-  function renderQueue() {
-    const s = appState.settings;
-    const pending = appState.files.filter((f) => f.status === "PENDING").length;
-    const uploading = appState.files.filter((f) => f.status === "UPLOADING").length;
-    const uploaded = appState.files.filter((f) => f.status === "UPLOADED").length;
-    const failed = appState.files.filter((f) => f.status === "FAILED").length;
-    const snapTime = s.lastSnapshotAtMillis ? new Date(s.lastSnapshotAtMillis).toLocaleString() : "Never";
-
-    $("#queueContainer").innerHTML = `
-      <div class="card card-hero">
-        <div class="kpi-meta" style="color:var(--ink);font-weight:500">
-          <span>Pending: ${pending}</span><span>Uploading: ${uploading}</span><span>Synced: ${uploaded}</span><span>Failed: ${failed}</span>
-          <span>•</span><span>${s.pauseAllUploads ? "PAUSED" : "ACTIVE"}</span><span>•</span><span>${s.maxConcurrentUploads} parallel</span><span>•</span><span>Snapshot: ${esc(snapTime)}</span>
-        </div>
-        <div class="row-actions">
-          <button type="button" class="btn btn-primary btn-sm" id="qRunBtn">Upload Now</button>
-          <button type="button" class="btn btn-outline btn-sm" id="qPauseBtn">${s.pauseAllUploads ? "Resume" : "Pause All"}</button>
-          <button type="button" class="btn btn-outline btn-sm" id="qSnapCloudBtn">Backup Index to Cloud</button>
-          <a class="btn btn-outline btn-sm" href="/api/snapshots/export">Download .enc.json</a>
-          ${failed ? `<button type="button" class="btn btn-danger btn-sm" id="qRetryAllBtn">Retry Failed (${failed})</button>` : ""}
-        </div>
-      </div>
-      ${appState.files.map((f) => {
-        const pct = f.status === "UPLOADED" ? 100 : f.sizeBytes ? Math.round(((f.bytesUploaded || 0) / f.sizeBytes) * 100) : 0;
-        return `
-          <div class="list-card" style="flex-direction:column;align-items:stretch;gap:8px">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
-              <strong>${esc(f.fileName)}</strong>
-              <span class="status-badge ${f.status.toLowerCase()}">${esc(f.status)}</span>
-            </div>
-            <small style="color:var(--ink-muted)">${formatBytes(f.sizeBytes)} • ${esc(f.bucketName || "Uploads")} • ${f.status === "UPLOADED" ? `Stored on ${esc(accountById(f.targetAccountId)?.displayName || f.primaryProvider)}` : `${pct}%`}</small>
-            ${f.status !== "UPLOADED" ? `<div class="progress-bar"><div class="progress-fill ${f.status === "FAILED" ? "danger" : ""}" style="width:${pct}%"></div></div>` : ""}
-            ${f.status === "FAILED" ? `
-              <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.78rem;color:var(--danger)">
-                <span>Retry #${f.retryCount || 1} • ${esc(f.lastError || "Error")}</span>
-                <button type="button" class="btn btn-outline btn-sm" data-retry-id="${f.id}">Retry Now</button>
-              </div>
-            ` : ""}
+      <!-- Integrated Sync Queue -->
+      <div class="card">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px">
+          <div>
+            <h3>Sync Queue &amp; Activity (${s.pauseAllUploads ? "PAUSED" : "ACTIVE"} • ${s.maxConcurrentUploads} parallel)</h3>
+            <small style="color:var(--ink-muted)">Failed uploads automatically wait using exponential backoff &amp; FLOOD_WAIT timers.</small>
           </div>
-        `;
-      }).join("") || `<div class="card empty-state"><p>Queue is clear. Drop files into Gallery or configure Watch Folders below.</p></div>`}
+          <div class="row-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="qRunBtn">Upload Now</button>
+            <button type="button" class="btn btn-outline btn-sm" id="qPauseBtn">${s.pauseAllUploads ? "Resume" : "Pause All"}</button>
+            ${failed ? `<button type="button" class="btn btn-danger btn-sm" id="qRetryAllBtn">Retry Failed (${failed})</button>` : ""}
+          </div>
+        </div>
+        <div class="list-stack">
+          ${appState.files.map((f) => {
+            const pct = f.status === "UPLOADED" ? 100 : f.sizeBytes ? Math.round(((f.bytesUploaded || 0) / f.sizeBytes) * 100) : 0;
+            return `
+              <div class="list-card" style="flex-direction:column;align-items:stretch;gap:7px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <strong>${esc(f.fileName)}</strong>
+                  <span class="status-badge ${f.status.toLowerCase()}">${esc(f.status)}</span>
+                </div>
+                <small style="color:var(--ink-muted)">${formatBytes(f.sizeBytes)} • ${f.status === "UPLOADED" ? `Stored on ${esc(accountById(f.targetAccountId)?.displayName || f.primaryProvider)}` : `${pct}%`}</small>
+                ${f.status !== "UPLOADED" ? `<div class="progress-bar"><div class="progress-fill ${f.status === "FAILED" ? "danger" : ""}" style="width:${pct}%"></div></div>` : ""}
+                ${f.status === "FAILED" ? `<div style="display:flex;justify-content:space-between;font-size:0.78rem;color:var(--danger)"><span>Retry #${f.retryCount || 1} • ${esc(f.lastError || "Error")}</span><button type="button" class="btn btn-outline btn-sm" data-retry-id="${f.id}">Retry</button></div>` : ""}
+              </div>
+            `;
+          }).join("") || `<p style="margin:0;color:var(--ink-muted);font-size:0.86rem">Queue is empty. Drop files in Gallery to start uploading.</p>`}
+        </div>
+      </div>
+
+      ${renderTutorialCardsHtml()}
     `;
 
+    wireTutorialCardButtons($("#dashboardContainer"));
+    $("#freeSpaceBtn")?.addEventListener("click", openSafeDeleteDialog);
     $("#qRunBtn").addEventListener("click", async () => { await api("/api/queue/run", { method: "POST", body: JSON.stringify({ ignoreBackoff: true }) }); await refreshState(); });
     $("#qPauseBtn").addEventListener("click", async () => { await api("/api/settings", { method: "PATCH", body: JSON.stringify({ pauseAllUploads: !s.pauseAllUploads }) }); await refreshState(); });
     $("#qSnapCloudBtn").addEventListener("click", async () => {
@@ -506,30 +635,55 @@
     $$("[data-retry-id]").forEach((b) => b.addEventListener("click", async () => { await api(`/api/queue/retry/${b.dataset.retryId}`, { method: "POST" }); await refreshState(); }));
   }
 
-  // ---------- Settings ----------
+  // ---------- PAGE 3: SETTINGS (3 Full ELI5 Tutorials + Credentials + Routing + Security) ----------
   function renderSettings() {
     const s = appState.settings;
-    const redirectUri = `${location.origin}/api/auth/google/callback`;
     $("#settingsContainer").innerHTML = `
-      <div class="card">
-        <h3>Google OAuth &amp; Telegram BYO Credentials</h3>
-        <div class="field"><label>Google Web OAuth Redirect URI</label>
-          <div class="copy-box"><code>${esc(redirectUri)}</code><button type="button" class="btn btn-outline btn-sm" id="setCopyUri">Copy</button></div>
+      <!-- All 3 Complete Step-by-Step ELI5 Tutorials -->
+      <div class="grid-3">
+        <div class="card card-hero">
+          <h3>Tutorial 1 — Google Drive (OAuth)</h3>
+          ${driveOAuthTutorialHtml()}
+          <div class="row-actions" style="margin-top:14px">
+            <button type="button" class="btn btn-accent btn-sm" data-open-drive-oauth>Open Interactive Wizard →</button>
+          </div>
         </div>
-        <div class="grid-2">
-          <div class="field"><label for="setGCid">Google Web Client ID</label><input id="setGCid" value="${esc(s.googleClientId || "")}" placeholder="...apps.googleusercontent.com"></div>
-          <div class="field"><label for="setGSec">Google Client Secret ${s.googleClientSecretConfigured ? "(saved ✓)" : ""}</label><input id="setGSec" type="password" placeholder="${s.googleClientSecretConfigured ? "Leave blank to keep existing" : "GOCSPX-..."}"></div>
+        <div class="card card-pool">
+          <h3>Tutorial 2 — Refresh Token (Spare Key)</h3>
+          ${refreshTokenTutorialHtml()}
+          <div class="row-actions" style="margin-top:14px">
+            <button type="button" class="btn btn-amber btn-sm" data-open-byo-drive>Open Interactive Wizard →</button>
+          </div>
         </div>
-        <div class="grid-2">
-          <div class="field"><label for="setTgId">Telegram API ID</label><input id="setTgId" type="number" value="${s.telegramApiId || ""}" placeholder="12345678"></div>
-          <div class="field"><label for="setTgHash">Telegram API Hash ${s.telegramApiHashConfigured ? "(saved ✓)" : ""}</label><input id="setTgHash" type="password" placeholder="${s.telegramApiHashConfigured ? "Leave blank to keep existing" : "32-char hash"}"></div>
-        </div>
-        <div class="row-actions" style="margin-top:14px">
-          <button type="button" class="btn btn-primary btn-sm" id="saveCredsBtn">Save Credentials</button>
-          <button type="button" class="btn btn-outline btn-sm" id="setOpenAccountsBtn">Connect Accounts</button>
+        <div class="card card-tg">
+          <h3>Tutorial 3 — Telegram Vault (MTProto)</h3>
+          ${telegramTutorialHtml()}
+          <div class="row-actions" style="margin-top:14px">
+            <button type="button" class="btn btn-mist btn-sm" data-open-tg-wizard>Open Interactive Wizard →</button>
+          </div>
         </div>
       </div>
 
+      <!-- Credentials Form -->
+      <div class="card">
+        <h3>Save Your API Credentials (Encrypted Locally)</h3>
+        <p style="margin:0 0 8px;color:var(--ink-muted);font-size:0.84rem">Saved encrypted inside <code>web-companion/data/cloudvault.sqlite</code> using AES-256-GCM. Never sent anywhere except Google &amp; Telegram.</p>
+        <div class="grid-2">
+          <div class="field"><label for="setGCid">Google Web Client ID</label><input id="setGCid" value="${esc(s.googleClientId || "")}" placeholder="...apps.googleusercontent.com"></div>
+          <div class="field"><label for="setGSec">Google Client Secret ${s.googleClientSecretConfigured ? "(saved ✓)" : ""}</label><input id="setGSec" type="password" placeholder="${s.googleClientSecretConfigured ? "Leave blank to keep saved" : "GOCSPX-..."}"></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label for="setTgId">Telegram API ID (numbers only)</label><input id="setTgId" type="number" value="${s.telegramApiId || ""}" placeholder="12345678"></div>
+          <div class="field"><label for="setTgHash">Telegram API Hash ${s.telegramApiHashConfigured ? "(saved ✓)" : ""}</label><input id="setTgHash" type="password" placeholder="${s.telegramApiHashConfigured ? "Leave blank to keep saved" : "32-char hash"}"></div>
+        </div>
+        <div class="row-actions" style="margin-top:14px">
+          <button type="button" class="btn btn-primary btn-sm" id="saveCredsBtn">Save Credentials</button>
+          <a class="btn btn-accent btn-sm" href="/api/auth/google/start">+ Connect Google Drive Now</a>
+          <button type="button" class="btn btn-mist btn-sm" data-open-tg-wizard>+ Connect Telegram Now</button>
+        </div>
+      </div>
+
+      <!-- Routing & Security -->
       <div class="grid-2">
         <div class="card">
           <h3>Smart Tiered Routing Policy</h3>
@@ -567,8 +721,8 @@
       </div>
     `;
 
-    $("#setCopyUri").addEventListener("click", () => navigator.clipboard?.writeText(redirectUri).then(() => toast("Copied Redirect URI!")));
-    $("#setOpenAccountsBtn").addEventListener("click", openAccountsDialog);
+    wireTutorialCardButtons($("#settingsContainer"));
+
     $("#saveCredsBtn").addEventListener("click", async () => {
       await api("/api/settings", {
         method: "PATCH",
@@ -579,7 +733,7 @@
           telegramApiHash: $("#setTgHash").value.trim() || undefined,
         }),
       });
-      toast("Credentials saved & encrypted locally.");
+      toast("Credentials saved & encrypted locally!");
       await refreshState();
     });
 
@@ -605,7 +759,7 @@
       const list = $("#setWatchFolders").value.split("\n").map((x) => x.trim()).filter(Boolean);
       await api("/api/settings", { method: "PATCH", body: JSON.stringify({ watchFolders: list }) });
       const res = await api("/api/files/scan-folders", { method: "POST" });
-      toast(`Scan complete: ${res.added} added, ${res.duplicates} duplicates skipped.`);
+      toast(`Scan complete: ${res.added} added, ${res.duplicates} dupes skipped.`);
       await refreshState();
     });
 
@@ -625,7 +779,7 @@
     $("#simSize").addEventListener("input", runSim);
   }
 
-  // ---------- Accounts / Telegram / BYO Drive / Safe Delete Modals ----------
+  // ---------- MODAL 0: Connected Storage Accounts (with Tutorial Triggers!) ----------
   function openAccountsDialog() {
     renderAccountsBody();
     $("#accountsDialog").showModal();
@@ -635,10 +789,10 @@
     const p = appState.drivePoolSummary;
     $("#accountsBody").innerHTML = `
       ${p.accountCount ? `<div class="card card-pool"><strong>Drive Pool (${p.accountCount})</strong> — Free: ${formatBytes(p.freeBytes)} • Used: ${formatBytes(p.usedBytes)} / ${formatBytes(p.effectiveCapBytes)}</div>` : ""}
-      <div class="row-actions">
-        <a class="btn btn-primary btn-sm" href="/api/auth/google/start">+ Connect Google Drive (OAuth)</a>
-        <button type="button" class="btn btn-outline btn-sm" id="accByoDriveBtn">+ BYO Refresh Token</button>
-        <button type="button" class="btn btn-outline btn-sm" id="accTgBtn">+ Connect Telegram</button>
+      <div class="grid-3">
+        <button type="button" class="btn btn-accent" id="accDriveOAuthBtn">+ Google Drive (OAuth + Guide)</button>
+        <button type="button" class="btn btn-amber" id="accByoDriveBtn">+ Refresh Token (Guide)</button>
+        <button type="button" class="btn btn-mist" id="accTgBtn">+ Telegram Vault (Guide)</button>
       </div>
       <div class="list-stack">
         ${appState.accounts.map((acc, i) => `
@@ -652,16 +806,17 @@
             </div>
             <div style="font-size:0.78rem;color:var(--ink-muted);margin:6px 0">Used: ${formatBytes(acc.usedBytes)} • App: ${formatBytes(acc.appUsedBytes)} • Cap: ${acc.capBytes ? formatBytes(acc.capBytes) : "Unlimited"}</div>
             <div class="row-actions">
-              ${acc.backendType === "TELEGRAM" ? `<button type="button" class="btn btn-accent btn-sm" data-tg-channels="${acc.id}">Pick/Create Channel</button>` : ""}
+              ${acc.backendType === "TELEGRAM" ? `<button type="button" class="btn btn-mist btn-sm" data-tg-channels="${acc.id}">Pick/Create Channel</button>` : ""}
               <button type="button" class="btn btn-outline btn-sm" data-toggle-acc="${acc.id}">${acc.isEnabled ? "Disable" : "Enable"}</button>
               <button type="button" class="btn btn-outline btn-sm" data-up-acc="${acc.id}" ${i === 0 ? "disabled" : ""}>↑</button>
               <button type="button" class="btn btn-outline btn-sm" data-down-acc="${acc.id}" ${i === appState.accounts.length - 1 ? "disabled" : ""}>↓</button>
               <button type="button" class="btn btn-danger btn-sm" data-del-acc="${acc.id}">Remove</button>
             </div>
           </div>
-        `).join("") || `<p style="color:var(--ink-muted);font-size:0.88rem">No accounts connected yet. Save Google OAuth credentials under Routing &amp; Security or link Telegram directly above.</p>`}
+        `).join("") || `<div class="eli5-note"><strong>New here?</strong> Click any of the 3 colored buttons above — every button opens a 5-year-old-friendly step-by-step guide with direct links right next to the boxes!</div>`}
       </div>
     `;
+    $("#accDriveOAuthBtn").addEventListener("click", () => { $("#accountsDialog").close(); openDriveOAuthDialog(); });
     $("#accByoDriveBtn").addEventListener("click", () => { $("#accountsDialog").close(); openByoDriveDialog(); });
     $("#accTgBtn").addEventListener("click", () => { $("#accountsDialog").close(); openTelegramAuthDialog(); });
     $$("[data-toggle-acc]").forEach((b) => b.addEventListener("click", async () => {
@@ -686,15 +841,55 @@
     $$("[data-tg-channels]").forEach((b) => b.addEventListener("click", () => openTelegramChannelsDialog(Number(b.dataset.tgChannels))));
   }
 
+  // ---------- MODAL 1: Google Drive OAuth Wizard (Side-by-Side Guide + Form) ----------
+  function openDriveOAuthDialog() {
+    const s = appState.settings;
+    $("#driveOAuthBody").innerHTML = `
+      <div class="tutorial-split">
+        <div class="card">${driveOAuthTutorialHtml()}</div>
+        <div class="card card-hero" style="align-self:start">
+          <h3>Paste Your Client Keys &amp; Sign In</h3>
+          <div class="field"><label for="doCid">Web Client ID</label><input id="doCid" value="${esc(s.googleClientId || "")}" placeholder="...apps.googleusercontent.com"></div>
+          <div class="field"><label for="doSec">Web Client Secret ${s.googleClientSecretConfigured ? "(saved ✓)" : ""}</label><input id="doSec" type="password" placeholder="${s.googleClientSecretConfigured ? "Leave blank to keep saved" : "GOCSPX-..."}"></div>
+          <div class="row-actions" style="margin-top:14px">
+            <button type="button" class="btn btn-accent" id="doSaveAndGoBtn">Save &amp; Sign In with Google →</button>
+            <button type="button" class="btn btn-outline btn-sm" id="doSwitchRtBtn">Use Refresh Token Instead</button>
+          </div>
+          <small style="display:block;color:var(--ink-muted);margin-top:10px">You can repeat Sign In for as many Gmail accounts as you like — CloudVault pools them all automatically!</small>
+        </div>
+      </div>
+    `;
+    $("#doSaveAndGoBtn").addEventListener("click", async () => {
+      try {
+        await api("/api/settings", {
+          method: "PATCH",
+          body: JSON.stringify({
+            googleClientId: $("#doCid").value.trim(),
+            googleClientSecret: $("#doSec").value.trim() || undefined,
+          }),
+        });
+        location.href = "/api/auth/google/start";
+      } catch (err) { toast(err.message); }
+    });
+    $("#doSwitchRtBtn").addEventListener("click", () => { $("#driveOAuthDialog").close(); openByoDriveDialog(); });
+    $("#driveOAuthDialog").showModal();
+  }
+
+  // ---------- MODAL 2: Google Drive BYO Refresh Token Wizard ----------
   function openByoDriveDialog() {
     $("#byoDriveBody").innerHTML = `
-      <p style="margin:0;color:var(--ink-muted);font-size:0.86rem">Verifies refresh token live against Google OAuth &amp; Drive <code>about.get</code> before sealing in SQLite.</p>
-      <div class="field"><label for="byoEmail">Google Email (optional)</label><input id="byoEmail" placeholder="you@gmail.com"></div>
-      <div class="field"><label for="byoCid">OAuth Client ID (blank = use saved)</label><input id="byoCid"></div>
-      <div class="field"><label for="byoSec">OAuth Client Secret (blank = use saved)</label><input id="byoSec" type="password"></div>
-      <div class="field"><label for="byoRt">Refresh Token</label><input id="byoRt" type="password" placeholder="1//0g..."></div>
-      <div class="field"><label for="byoCap">App Cap (GB)</label><input id="byoCap" type="number" value="14"></div>
-      <button type="button" class="btn btn-primary" id="byoSubmitBtn">Verify &amp; Link Account</button>
+      <div class="tutorial-split">
+        <div class="card">${refreshTokenTutorialHtml()}</div>
+        <div class="card card-pool" style="align-self:start">
+          <h3>Paste Your Spare Key (Refresh Token)</h3>
+          <div class="field"><label for="byoEmail">Google Email (optional — auto-detected)</label><input id="byoEmail" placeholder="you@gmail.com"></div>
+          <div class="field"><label for="byoCid">OAuth Client ID (blank = use saved)</label><input id="byoCid"></div>
+          <div class="field"><label for="byoSec">OAuth Client Secret (blank = use saved)</label><input id="byoSec" type="password"></div>
+          <div class="field"><label for="byoRt">Refresh Token (starts with 1//)</label><input id="byoRt" type="password" placeholder="1//0g..."></div>
+          <div class="field"><label for="byoCap">App Cap (GB, default 14)</label><input id="byoCap" type="number" value="14"></div>
+          <button type="button" class="btn btn-amber" style="margin-top:12px" id="byoSubmitBtn">Verify &amp; Link Account</button>
+        </div>
+      </div>
     `;
     $("#byoSubmitBtn").addEventListener("click", async () => {
       try {
@@ -713,19 +908,26 @@
     $("#byoDriveDialog").showModal();
   }
 
+  // ---------- MODAL 3: Telegram MTProto Wizard (TeleDrive + Teldrive Style) ----------
   function openTelegramAuthDialog() {
     tgAuthToken = null;
     tgNeedsPassword = false;
-    $("#telegramTitle").textContent = "Connect Telegram Vault (MTProto)";
+    $("#telegramTitle").textContent = "Connect Telegram Vault (Step-by-Step)";
     $("#telegramBody").innerHTML = `
-      <div class="field"><label for="tgApiId">API ID (from my.telegram.org)</label><input id="tgApiId" type="number" value="${appState.settings.telegramApiId || ""}"></div>
-      <div class="field"><label for="tgApiHash">API Hash ${appState.settings.telegramApiHashConfigured ? "(saved — blank keeps it)" : ""}</label><input id="tgApiHash" type="password"></div>
-      <div class="field"><label for="tgPhone">Phone Number (with country code)</label><input id="tgPhone" placeholder="+919876543210"></div>
-      <button type="button" class="btn btn-primary" id="tgSendCodeBtn">Send Login Code</button>
-      <div id="tgOtpWrap" hidden style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
-        <div class="field"><label for="tgOtp">Telegram OTP Code</label><input id="tgOtp" placeholder="12345"></div>
-        <div class="field" id="tg2faWrap" hidden><label for="tg2fa">2FA Password</label><input id="tg2fa" type="password"></div>
-        <button type="button" class="btn btn-primary" id="tgVerifyBtn">Sign In</button>
+      <div class="tutorial-split">
+        <div class="card">${telegramTutorialHtml()}</div>
+        <div class="card card-tg" style="align-self:start">
+          <h3>Enter Your Membership Card &amp; Log In</h3>
+          <div class="field"><label for="tgApiId">API ID (numbers only)</label><input id="tgApiId" type="number" value="${appState.settings.telegramApiId || ""}" placeholder="12345678"></div>
+          <div class="field"><label for="tgApiHash">API Hash ${appState.settings.telegramApiHashConfigured ? "(saved — blank keeps it)" : ""}</label><input id="tgApiHash" type="password" placeholder="32-char code"></div>
+          <div class="field"><label for="tgPhone">Phone Number (with country code)</label><input id="tgPhone" placeholder="+919876543210"></div>
+          <button type="button" class="btn btn-mist" style="margin-top:12px" id="tgSendCodeBtn">Send Login Code</button>
+          <div id="tgOtpWrap" hidden style="display:flex;flex-direction:column;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
+            <div class="field"><label for="tgOtp">Login Code (check Telegram app / SMS)</label><input id="tgOtp" placeholder="12345"></div>
+            <div class="field" id="tg2faWrap" hidden><label for="tg2fa">2FA Cloud Password</label><input id="tg2fa" type="password"></div>
+            <button type="button" class="btn btn-accent" id="tgVerifyBtn">Sign In &amp; Pick Channel →</button>
+          </div>
+        </div>
       </div>
     `;
     $("#tgSendCodeBtn").addEventListener("click", async () => {
@@ -736,7 +938,7 @@
         });
         tgAuthToken = res.authToken;
         $("#tgOtpWrap").hidden = false;
-        toast(res.isCodeViaApp ? "Code sent to your Telegram app!" : "Code sent via SMS!");
+        toast(res.isCodeViaApp ? "Code sent inside your Telegram app!" : "Code sent via SMS!");
       } catch (err) { toast(err.message); }
     });
     $("#tgVerifyBtn").addEventListener("click", async () => {
@@ -748,10 +950,10 @@
         if (res.needsPassword) {
           tgNeedsPassword = true;
           $("#tg2faWrap").hidden = false;
-          toast("2FA enabled — enter your cloud password.");
+          toast("2FA is on — type your Telegram cloud password.");
           return;
         }
-        toast(`Connected ${res.account.displayName}! Pick or create a private vault channel.`);
+        toast(`Connected ${res.account.displayName}! Pick or create your vault channel.`);
         await refreshState();
         openTelegramChannelsDialog(res.account.id);
       } catch (err) { toast(err.message); }
@@ -760,23 +962,24 @@
   }
 
   async function openTelegramChannelsDialog(accountId) {
-    $("#telegramTitle").textContent = "Select or Create Vault Channel";
-    $("#telegramBody").innerHTML = `<p style="color:var(--ink-muted)">Loading Telegram channels...</p>`;
+    $("#telegramTitle").textContent = "Step 5 — Pick or Create Your Private Channel";
+    $("#telegramBody").innerHTML = `<p style="color:var(--ink-muted)">Loading your Telegram channels...</p>`;
     if (!$("#telegramDialog").open) $("#telegramDialog").showModal();
     try {
       const { channels } = await api(`/api/accounts/${accountId}/telegram/channels`);
       $("#telegramBody").innerHTML = `
+        <div class="eli5-note"><strong>Just like Teldrive:</strong> CloudVault saves your files as private messages inside one channel that only you can open. Click <strong>Create Private Channel</strong> for the easiest setup!</div>
         <div class="row-actions">
           <input id="newChName" value="CloudVault Private Vault" style="flex:1;padding:8px 10px;border-radius:6px;border:1px solid var(--line-strong);background:var(--bg);color:var(--ink)">
-          <button type="button" class="btn btn-primary btn-sm" id="createChBtn">+ Create Private Channel</button>
+          <button type="button" class="btn btn-mist btn-sm" id="createChBtn">+ Auto-Create Private Channel</button>
         </div>
         <div class="list-stack">
           ${channels.map((ch) => `
             <div class="list-card">
               <div class="list-card-meta"><strong>${esc(ch.title)}</strong><small>ID: ${esc(ch.channelId)} • ${ch.isBroadcast ? "Channel" : "Supergroup"}</small></div>
-              <button type="button" class="btn btn-outline btn-sm" data-pick-ch="${esc(ch.channelId)}" data-pick-hash="${esc(ch.accessHash)}">Use</button>
+              <button type="button" class="btn btn-outline btn-sm" data-pick-ch="${esc(ch.channelId)}" data-pick-hash="${esc(ch.accessHash)}">Use This Channel</button>
             </div>
-          `).join("") || `<p style="color:var(--ink-muted)">No existing channels found — create a private vault channel above.</p>`}
+          `).join("") || `<p style="color:var(--ink-muted)">No existing channels found — click Auto-Create above!</p>`}
         </div>
       `;
       $("#createChBtn").addEventListener("click", async () => {
@@ -822,13 +1025,11 @@
   }
 
   function renderAll() {
-    renderStrip();
-    renderGallery();
-    renderDashboard();
-    renderQueue();
-    const settingsEl = $("#section-settings");
-    if (!settingsEl.contains(document.activeElement)) {
-      renderSettings();
+    renderBannerStrip();
+    if (activePage === "gallery") renderGallery();
+    else if (activePage === "dashboard") renderDashboard();
+    else if (activePage === "settings") {
+      if (!$("#page-settings").contains(document.activeElement)) renderSettings();
     }
   }
 
