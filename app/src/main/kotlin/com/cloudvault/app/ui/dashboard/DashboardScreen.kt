@@ -150,28 +150,75 @@ fun DashboardScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "Total Stored via CloudVault",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Total Stored via CloudVault",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        if (state.isPaused) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = "QUEUE PAUSED",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                        }
+                    }
                     Text(
                         text = Formatter.formatFileSize(context, state.totalUploadedBytes),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                     )
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text("Uploaded: ${state.uploadedCount}", style = MaterialTheme.typography.bodyMedium)
-                        Text("Queued: ${state.pendingCount}", style = MaterialTheme.typography.bodyMedium)
-                        Text("Failed: ${state.failedCount}", style = MaterialTheme.typography.bodyMedium)
+                        val queuedSizeStr = Formatter.formatFileSize(context, state.pendingBytes)
+                        Text(
+                            text = "Queued: ${state.pendingCount} ($queuedSizeStr)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        val failedLabel = if (state.failedCount > 0) {
+                            "Failed: ${state.failedCount} (${Formatter.formatFileSize(context, state.failedBytes)})"
+                        } else {
+                            "Failed: 0"
+                        }
+                        Text(failedLabel, style = MaterialTheme.typography.bodyMedium)
                     }
+                    val totalInternetBytes = state.pendingBytes + state.failedBytes
+                    val networkNote = when {
+                        state.isPaused -> "Paused — ${Formatter.formatFileSize(context, totalInternetBytes)} waiting (not using internet)"
+                        state.wifiOnly -> "Internet needed to upload: ${Formatter.formatFileSize(context, totalInternetBytes)} (Wi-Fi only)"
+                        else -> "Internet needed to upload: ${Formatter.formatFileSize(context, totalInternetBytes)}"
+                    }
+                    Text(
+                        text = networkNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.isPaused) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = if (state.isPaused) FontWeight.Medium else FontWeight.Normal,
+                    )
                     Text(
                         text = "Reclaimable on phone: ${Formatter.formatFileSize(context, state.reclaimableBytes)} (${state.reclaimableFiles.size} files)",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { viewModel.togglePauseUploads() }) {
+                            Text(if (state.isPaused) "Resume Queue" else "Pause Queue")
+                        }
                         OutlinedButton(
                             onClick = { viewModel.startFreeUpSpaceVerification() },
                             enabled = state.reclaimableFiles.isNotEmpty(),

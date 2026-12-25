@@ -18,6 +18,7 @@ import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.router.DrivePoolQuotaSummary
 import com.cloudvault.app.domain.router.HybridStorageRouter
 import com.cloudvault.app.domain.upload.UploadOrchestrator
+import com.cloudvault.app.worker.UploadScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,7 +54,11 @@ data class DashboardUiState(
     val totalUploadedBytes: Long = 0L,
     val uploadedCount: Int = 0,
     val pendingCount: Int = 0,
+    val pendingBytes: Long = 0L,
     val failedCount: Int = 0,
+    val failedBytes: Long = 0L,
+    val isPaused: Boolean = false,
+    val wifiOnly: Boolean = true,
     val reclaimableBytes: Long = 0L,
     val reclaimableFiles: List<FileRecordEntity> = emptyList(),
 )
@@ -76,6 +81,7 @@ class DashboardViewModel @Inject constructor(
     private val appPreferences: AppPreferences,
     private val uploadOrchestrator: UploadOrchestrator,
     private val hybridStorageRouter: HybridStorageRouter,
+    private val uploadScheduler: UploadScheduler,
 ) : ViewModel() {
 
     private val _freeUpState = MutableStateFlow<FreeUpSpaceState>(FreeUpSpaceState.Idle)
@@ -84,13 +90,26 @@ class DashboardViewModel @Inject constructor(
     val uiState: StateFlow<DashboardUiState> = combine(
         backendAccountDao.observeAll(),
         fileRecordDao.observeAll(),
-    ) { accounts, files ->
-        buildState(accounts, files)
+        appPreferences.settings,
+    ) { accounts, files, settings ->
+        buildState(accounts, files, settings.pauseAllUploads, settings.wifiOnly)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = DashboardUiState(),
     )
+
+    fun togglePauseUploads() {
+        viewModelScope.launch {
+            val nextPaused = !uiState.value.isPaused
+            appPreferences.setPauseAllUploads(nextPaused)
+            if (nextPaused) {
+                uploadScheduler.cancelScheduledUploads()
+            } else {
+                uploadScheduler.enqueueUploads(ignorePause = false)
+            }
+        }
+    }
 
     fun refreshQuotas() {
         viewModelScope.launch {
@@ -149,10 +168,16 @@ class DashboardViewModel @Inject constructor(
     private fun buildState(
         accounts: List<BackendAccountEntity>,
         files: List<FileRecordEntity>,
+        isPaused: Boolean,
+        wifiOnly: Boolean,
     ): DashboardUiState {
         val uploaded = files.filter { it.status == FileStatus.UPLOADED }
-        val pending = files.count { it.status == FileStatus.PENDING || it.status == FileStatus.UPLOADING }
-        val failed = files.count { it.status == FileStatus.FAILED }
+        val pendingItems = files.filter { it.status == FileStatus.PENDING || it.status == FileStatus.UPLOADING }
+        val failedItems = files.filter { it.status == FileStatus.FAILED }
+        val pending = pendingItems.size
+        val pendingBytes = pendingItems.sumOf { (it.sizeBytes - it.bytesUploaded).coerceAtLeast(0L) }
+        val failed = failedItems.size
+        val failedBytes = failedItems.sumOf { it.sizeBytes.coerceAtLeast(0L) }
         val reclaimableFiles = uploaded.filter { !it.localDeleted }
         val reclaimable = reclaimableFiles.sumOf { it.sizeBytes }
         val accountsById = accounts.associateBy { it.id }
@@ -202,7 +227,11 @@ class DashboardViewModel @Inject constructor(
             totalUploadedBytes = totalAppStored,
             uploadedCount = uploaded.size,
             pendingCount = pending,
+            pendingBytes = pendingBytes,
             failedCount = failed,
+            failedBytes = failedBytes,
+            isPaused = isPaused,
+            wifiOnly = wifiOnly,
             reclaimableBytes = reclaimable,
             reclaimableFiles = reclaimableFiles,
         )
