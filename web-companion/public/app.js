@@ -1,9 +1,9 @@
-// CloudVault Live Web Companion — Real Backend Frontend
+// CloudVault Live Editorial Web Companion — 100% wired to local real backend APIs
 (() => {
   const GB = 1024 ** 3;
   const MB = 1024 ** 2;
   const UNLIMITED = 10 ** 15;
-  const CHART_COLORS = ["#008B9A", "#E09F00", "#0284C7", "#0D9488", "#F59E0B", "#00B8D4"];
+  const CHART_COLORS = ["#A9D482", "#E5B95C", "#B7D5DC", "#7AA86E", "#C9963B", "#7FA6B0"];
 
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -12,10 +12,10 @@
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
   let appState = {
-    settings: {}, accounts: [], drivePoolSummary: { accountCount: 0, totalBytes: 0, usedBytes: 0, effectiveCapBytes: 0, freeBytes: 0, utilizationRatio: 1 },
+    settings: {}, accounts: [],
+    drivePoolSummary: { accountCount: 0, totalBytes: 0, usedBytes: 0, effectiveCapBytes: 0, freeBytes: 0, utilizationRatio: 1 },
     files: [], queue: [], folderRoutes: [],
   };
-  let activeScreen = "gallery";
   let sourceFilter = "ALL";
   let tgAuthToken = null;
   let tgNeedsPassword = false;
@@ -61,47 +61,47 @@
     }
   }
 
-  // Theme toggle
-  function renderedScheme() {
-    const m = $('meta[name="color-scheme"]').content;
-    return (m === "light" || m === "dark") ? m : (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  }
-  function setThemeMode(mode) {
-    const meta = $('meta[name="color-scheme"]');
-    if (mode === "light" || mode === "dark") {
-      try { localStorage.setItem("cv-color-scheme", mode); } catch (_) {}
-      meta.content = mode;
-    } else {
-      try { localStorage.removeItem("cv-color-scheme"); } catch (_) {}
-      meta.content = "light dark";
+  // ---------- Scroll Chrome (header frost + left scroll track + active nav spy) ----------
+  const header = $("#siteHeader");
+  const railThumb = $("#scrollRailThumb");
+  const sectionMap = [
+    ["hero", $("#hero")],
+    ["gallery", $("#section-gallery")],
+    ["dashboard", $("#section-dashboard")],
+    ["queue", $("#section-queue")],
+    ["settings", $("#section-settings")],
+  ];
+
+  function updateScrollChrome() {
+    const y = window.scrollY;
+    header.classList.toggle("scrolled", y > 40);
+    const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    const ratio = Math.min(1, Math.max(0, y / maxScroll));
+    railThumb.style.transform = `translateY(${ratio * 525}%)`;
+
+    let activeKey = "hero";
+    const probe = y + window.innerHeight * 0.34;
+    for (const [key, el] of sectionMap) {
+      if (el && el.offsetTop <= probe) activeKey = key;
     }
-    if (activeScreen === "settings") renderSettings();
+    $$("[data-jump]").forEach((btn) => {
+      if (btn.classList.contains("top-nav-item")) {
+        if (btn.dataset.jump === activeKey) btn.setAttribute("aria-current", "page");
+        else btn.removeAttribute("aria-current");
+      }
+    });
   }
-  $("#themeQuickToggle").addEventListener("click", () => {
-    const sysDark = matchMedia("(prefers-color-scheme: dark)").matches;
-    const target = renderedScheme() === "dark" ? "light" : "dark";
-    setThemeMode((target === "dark") === sysDark ? "system" : target);
+  window.addEventListener("scroll", updateScrollChrome, { passive: true });
+  updateScrollChrome();
+
+  $$("[data-jump]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.jump === "hero" ? $("#hero") : $(`#section-${btn.dataset.jump}`);
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   });
 
-  // Viewport toggle
-  $$("[data-mode]").forEach((btn) => btn.addEventListener("click", () => {
-    $("#stage").dataset.mode = btn.dataset.mode;
-    $$("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
-  }));
-
-  // Navigation
-  function switchScreen(name) {
-    activeScreen = name;
-    $$(".screen").forEach((s) => { s.hidden = s.id !== `screen-${name}`; });
-    $$("[data-screen]").forEach((b) => {
-      if (b.dataset.screen === name) b.setAttribute("aria-current", "page");
-      else b.removeAttribute("aria-current");
-    });
-    renderAll();
-  }
-  $$("[data-screen]").forEach((b) => b.addEventListener("click", () => switchScreen(b.dataset.screen)));
-
-  // Accessible Gallery tabs
+  // ---------- Gallery Tabs (accessible + hidden="until-found") ----------
   const galleryTabs = $$("[data-gallery-tab]");
   function selectGalleryTab(key, focus = false) {
     galleryTabs.forEach((tab) => {
@@ -134,24 +134,23 @@
     renderGallery();
   }));
 
-  // Upload handlers
+  // ---------- Uploads & Dropzone ----------
   async function uploadFiles(fileList) {
     if (!fileList?.length) return;
     const fd = new FormData();
     for (const f of fileList) fd.append("files", f);
-    toast(`Uploading ${fileList.length} file(s) to CloudVault...`);
+    toast(`Uploading ${fileList.length} file(s)...`);
     try {
       const res = await api("/api/files/upload", { method: "POST", body: fd });
       const dupes = res.results.filter((r) => r.duplicate).length;
-      const added = res.results.length - dupes;
-      toast(`Added ${added} file(s)${dupes ? `, skipped ${dupes} SHA-256 duplicate(s)` : ""}.`);
+      toast(`Added ${res.results.length - dupes} file(s)${dupes ? `, skipped ${dupes} SHA-256 duplicate(s)` : ""}.`);
       await refreshState();
-    } catch (err) {
-      toast(`Upload error: ${err.message}`);
-    }
+      $("#section-gallery").scrollIntoView({ behavior: "smooth" });
+    } catch (err) { toast(`Upload error: ${err.message}`); }
   }
 
   $("#globalUploadBtn").addEventListener("click", () => $("#globalFileInput").click());
+  $("#galleryUploadBtn").addEventListener("click", () => $("#globalFileInput").click());
   $("#globalFileInput").addEventListener("change", (e) => {
     uploadFiles(e.target.files);
     e.target.value = "";
@@ -167,18 +166,27 @@
   $("#scanWatchBtn").addEventListener("click", async () => {
     try {
       const res = await api("/api/files/scan-folders", { method: "POST" });
-      toast(`Scanned ${res.scanned}: added ${res.added}, duplicates skipped ${res.duplicates}${res.errors?.length ? ` (${res.errors.length} warning)` : ""}.`);
+      toast(`Scanned ${res.scanned}: added ${res.added}, duplicates skipped ${res.duplicates}${res.errors?.length ? ` (${res.errors.length} warnings)` : ""}.`);
       await refreshState();
     } catch (err) { toast(err.message); }
   });
 
-  $("#railAccountsBtn").addEventListener("click", openAccountsDialog);
+  $("#syncQuotasBtn").addEventListener("click", async () => {
+    toast("Syncing real Google Drive quotas...");
+    try {
+      const res = await api("/api/accounts/sync-quotas", { method: "POST" });
+      toast(`Synced ${res.results.length} Google Drive account(s).`);
+      await refreshState();
+    } catch (err) { toast(err.message); }
+  });
+
+  $("#navAccountsBtn").addEventListener("click", openAccountsDialog);
+  $("#heroConnectBtn").addEventListener("click", openAccountsDialog);
   $("#openAccountsBtn").addEventListener("click", openAccountsDialog);
 
   function accountById(id) {
     return appState.accounts.find((a) => a.id === id) || null;
   }
-
   function sourceBadge(f) {
     if (f.status !== "UPLOADED") return { cls: "local", text: f.status };
     const acc = accountById(f.targetAccountId);
@@ -191,30 +199,30 @@
     renderAll();
   }
 
-  // SSE live updates
   function connectEvents() {
     const es = new EventSource("/api/events");
-    es.addEventListener("queue", () => { refreshState().catch(() => {}); });
-    es.onerror = () => {};
+    es.addEventListener("queue", () => refreshState().catch(() => {}));
   }
 
-  function renderRail() {
+  // ---------- Strip ----------
+  function renderStrip() {
     const p = appState.drivePoolSummary || { accountCount: 0, freeBytes: 0, utilizationRatio: 0 };
-    const pct = p.accountCount ? Math.round(p.utilizationRatio * 100) : 0;
-    const cls = pct >= (appState.settings.driveOverflowPercent || 90) ? "danger" : pct >= 75 ? "warn" : "";
-    $("#railStrategyLabel").textContent = appState.settings.routingStrategy || "SMART_TIERED";
-    $("#railPoolSummary").innerHTML = p.accountCount
-      ? `<div style="display:flex;justify-content:space-between;font-weight:700"><span>Drive Pool (${p.accountCount})</span><span>${pct}%</span></div>
-         <div class="progress-bar"><div class="progress-fill ${cls}" style="width:${pct}%"></div></div>
-         <small style="color:var(--on-surface-variant)">Free: ${formatBytes(p.freeBytes)}</small>`
-      : `<strong>No Drive account linked</strong><small style="color:var(--on-surface-variant)">Open Accounts to link Google Drive &amp; Telegram.</small>`;
+    const uploaded = appState.files.filter((f) => f.status === "UPLOADED");
+    const totalStored = appState.accounts.reduce((s, acc) => {
+      const fileSum = uploaded.filter((f) => f.targetAccountId === acc.id).reduce((x, f) => x + f.sizeBytes, 0);
+      return s + Math.max(acc.appUsedBytes || 0, fileSum);
+    }, 0);
+    $("#stripStrategy").textContent = appState.settings.routingStrategy || "SMART_TIERED";
+    $("#stripPool").textContent = p.accountCount ? `${p.accountCount} linked • ${formatBytes(p.freeBytes)} free` : "0 accounts linked";
+    $("#stripTotal").textContent = formatBytes(totalStored);
 
-    const qCount = appState.files.filter((f) => f.status !== "UPLOADED").length;
-    const badge = $("#railQueueBadge");
-    badge.textContent = String(qCount);
-    badge.hidden = qCount === 0;
+    const activeQ = appState.files.filter((f) => f.status !== "UPLOADED").length;
+    const badge = $("#navQueueCount");
+    badge.textContent = String(activeQ);
+    badge.hidden = activeQ === 0;
   }
 
+  // ---------- Gallery ----------
   function renderGallery() {
     const visual = appState.files.filter((f) => f.category === "IMAGE" || f.category === "VIDEO");
     const audio = appState.files.filter((f) => f.category === "AUDIO");
@@ -232,12 +240,12 @@
     if (!filtered.length) {
       $("#photosGridContainer").innerHTML = `
         <div class="card empty-state">
-          <h2>${appState.accounts.length ? "Upload your first photo or video" : "Connect your real cloud storage"}</h2>
+          <h3>${appState.accounts.length ? "Your vault is ready" : "Begin by linking your cloud storage"}</h3>
           <p>${appState.accounts.length
-            ? "Drop any photo, video, audio, or document above to test live Smart Tiered Routing, Drive pooling, Telegram MTProto upload, and AES-256-GCM encryption."
-            : "Link one or more Google Drive accounts (drive.file scope) and your Telegram account (MTProto), then drop real files to test everything live on your laptop."}</p>
+            ? "Drop photos, videos, RAW (.dng), audio, or documents above to watch live routing across Google Drive Pool & Telegram MTProto."
+            : "Connect one or more Google Drive accounts (drive.file scope) and your Telegram account (MTProto), then drop real files to test uploads, streaming, and encryption."}</p>
           <div class="row-actions">
-            <button type="button" class="btn btn-primary" id="emptyAccBtn">Manage Accounts</button>
+            <button type="button" class="btn btn-primary" id="emptyAccBtn">Connect Accounts</button>
             <button type="button" class="btn btn-outline" id="emptyUploadBtn">Choose Files</button>
           </div>
         </div>
@@ -249,7 +257,6 @@
         <div class="media-grid">
           ${filtered.map((item) => {
             const b = sourceBadge(item);
-            const enc = Boolean(item.encryptionMetadata);
             return `
               <button type="button" class="media-tile" data-open-id="${item.id}">
                 ${item.category === "IMAGE"
@@ -257,10 +264,10 @@
                   : `<div class="tile-placeholder">▶ VIDEO</div>`}
                 <div class="tile-overlay-top">
                   <span class="src-pill ${b.cls}">${esc(b.text)}</span>
-                  ${enc ? `<span class="lock-pill" title="AES-256-GCM encrypted">🔒</span>` : ""}
+                  ${item.encryptionMetadata ? `<span class="lock-pill" title="AES-256-GCM encrypted">🔒</span>` : ""}
                 </div>
                 <div class="tile-overlay-bottom">
-                  <span>${esc(item.fileName.slice(0, 18))}</span>
+                  <span>${esc(item.fileName.slice(0, 22))}</span>
                   <span>${formatBytes(item.sizeBytes)}</span>
                 </div>
               </button>
@@ -279,10 +286,10 @@
             <span class="src-pill ${b.cls}">${esc(b.text)}</span>
           </div>
           <audio controls preload="none" src="/api/files/${t.id}/stream" style="width:100%"></audio>
-          <small style="color:var(--on-surface-variant)">${formatBytes(t.sizeBytes)} ${t.encryptionMetadata ? "• 🔒 AES-256-GCM" : ""} • <a href="/api/files/${t.id}/download">Download</a></small>
+          <small style="color:var(--ink-muted)">${formatBytes(t.sizeBytes)} ${t.encryptionMetadata ? "• 🔒 AES-256-GCM" : ""} • <a href="/api/files/${t.id}/download">Download</a></small>
         </div>
       `;
-    }).join("") : `<div class="card empty-state"><p>No audio files uploaded yet.</p></div>`;
+    }).join("") : `<div class="card empty-state"><p>No audio files stored yet.</p></div>`;
 
     $("#docsListContainer").innerHTML = docs.length ? docs.map((d) => {
       const b = sourceBadge(d);
@@ -297,7 +304,7 @@
           <button type="button" class="btn btn-outline btn-sm" data-open-id="${d.id}">Details</button>
         </div>
       `;
-    }).join("") : `<div class="card empty-state"><p>No documents uploaded yet.</p></div>`;
+    }).join("") : `<div class="card empty-state"><p>No documents stored yet.</p></div>`;
 
     $$("[data-open-id]").forEach((el) => el.addEventListener("click", () => openViewer(Number(el.dataset.openId))));
   }
@@ -316,7 +323,6 @@
         <span class="src-pill ${b.cls}">${esc(b.text)}</span>
         <span class="status-badge ${f.status.toLowerCase()}">${esc(f.status)}</span>
         ${f.encryptionMetadata ? `<span class="status-badge rate_limited">🔒 AES-256-GCM Chunked</span>` : ""}
-        <span class="badge-chip">${f.localDeleted ? "Cloud Only" : "Local + Cloud"}</span>
       </div>
       <dl class="meta-table">
         <dt>Size</dt><dd>${formatBytes(f.sizeBytes)}${f.remoteSizeBytes != null ? ` (Remote: ${formatBytes(f.remoteSizeBytes)})` : ""}</dd>
@@ -325,7 +331,7 @@
         <dt>SHA-256</dt><dd class="mono">${esc(f.sha256)}</dd>
       </dl>
       <div class="row-actions">
-        <a class="btn btn-primary btn-sm" href="/api/files/${f.id}/download">Download${f.encryptionMetadata ? " (Decrypts)" : ""}</a>
+        <a class="btn btn-primary btn-sm" href="/api/files/${f.id}/download">Download${f.encryptionMetadata ? " (Decrypt)" : ""}</a>
         <button type="button" class="btn btn-danger btn-sm" id="delLocalOnlyBtn">Remove Index</button>
         ${f.remoteId ? `<button type="button" class="btn btn-danger btn-sm" id="delRemoteBtn">Delete Remote + Local</button>` : ""}
       </div>
@@ -339,12 +345,13 @@
     $("#delRemoteBtn")?.addEventListener("click", async () => {
       await api(`/api/files/${f.id}?remote=true`, { method: "DELETE" });
       $("#viewerDialog").close();
-      toast("Deleted from remote cloud storage and local index.");
+      toast("Deleted remote object and local index.");
       await refreshState();
     });
     $("#viewerDialog").showModal();
   }
 
+  // ---------- Dashboard ----------
   function renderDashboard() {
     const uploaded = appState.files.filter((f) => f.status === "UPLOADED");
     const queued = appState.files.filter((f) => f.status === "PENDING" || f.status === "UPLOADING").length;
@@ -362,31 +369,29 @@
     const redirectUri = `${location.origin}/api/auth/google/callback`;
 
     $("#dashboardContainer").innerHTML = `
-      <div class="card card-primary">
-        <div style="font-weight:700">Total Stored via CloudVault</div>
-        <div class="kpi-big">${formatBytes(totalStored)}</div>
-        <div class="kpi-row"><span>Uploaded: ${uploaded.length}</span><span>Queued: ${queued}</span><span>Failed: ${failed}</span></div>
-        <div style="font-size:0.82rem;margin-bottom:10px">Reclaimable staged copies: ${formatBytes(reclaimBytes)} (${reclaimable.length} files)</div>
-        <div class="row-actions">
-          <button type="button" class="btn btn-primary" id="freeSpaceBtn" ${reclaimable.length ? "" : "disabled"}>Free Up Space</button>
-          <button type="button" class="btn btn-outline" id="syncQuotasBtn">Sync Real Drive Quotas</button>
+      <div class="grid-2">
+        <div class="card card-hero">
+          <div class="status-label">TOTAL STORED VIA CLOUDVAULT</div>
+          <div class="kpi-num">${formatBytes(totalStored)}</div>
+          <div class="kpi-meta"><span>Uploaded: ${uploaded.length}</span><span>Queued: ${queued}</span><span>Failed: ${failed}</span></div>
+          <div class="row-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="freeSpaceBtn" ${reclaimable.length ? "" : "disabled"}>Free Up Space (${formatBytes(reclaimBytes)})</button>
+          </div>
+        </div>
+        <div class="card card-pool">
+          <div style="display:flex;justify-content:space-between;align-items:baseline">
+            <span class="status-label">GOOGLE DRIVE POOL (${pool.accountCount})</span>
+            <span style="font-size:0.86rem;color:var(--amber);font-weight:600">${poolPct}% used</span>
+          </div>
+          <div class="kpi-num">${pool.accountCount ? formatBytes(pool.freeBytes) : "—"}</div>
+          <div class="kpi-meta"><span>${pool.accountCount ? `Free of ${formatBytes(pool.effectiveCapBytes)} capped capacity` : "Link Google Drive accounts to pool free space"}</span></div>
+          <div class="progress-bar"><div class="progress-fill ${poolPct >= appState.settings.driveOverflowPercent ? "danger" : "warn"}" style="width:${poolPct}%"></div></div>
         </div>
       </div>
 
-      ${pool.accountCount > 0 ? `
-        <div class="card card-secondary">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <h2>Google Drive Pool (${pool.accountCount} account${pool.accountCount === 1 ? "" : "s"})</h2>
-            <strong>${poolPct}% used</strong>
-          </div>
-          <div style="margin:6px 0">Free: <strong>${formatBytes(pool.freeBytes)}</strong> • Used: ${formatBytes(pool.usedBytes)} / ${formatBytes(pool.effectiveCapBytes)}</div>
-          <div class="progress-bar"><div class="progress-fill ${poolPct >= appState.settings.driveOverflowPercent ? "danger" : ""}" style="width:${poolPct}%"></div></div>
-        </div>
-      ` : ""}
-
       ${perAcc.length ? `
         <div class="card">
-          <h2>Per-Account Breakdown</h2>
+          <h3>Per-Account Distribution</h3>
           <div class="breakdown-bar">
             ${perAcc.map((it, i) => `<div class="breakdown-seg" style="width:${totalStored ? ((it.bytes / totalStored) * 100).toFixed(2) : 0}%;background:${CHART_COLORS[i % CHART_COLORS.length]}"></div>`).join("")}
           </div>
@@ -396,22 +401,22 @@
         </div>
       ` : ""}
 
-      <div class="grid-2">
+      <div class="grid-3">
         ${appState.accounts.map((acc) => {
           const isUnlim = acc.backendType === "TELEGRAM" || acc.totalBytes >= UNLIMITED;
           const cap = acc.capBytes ?? acc.totalBytes;
           const pct = isUnlim ? 0 : Math.min(100, Math.round((acc.usedBytes / Math.max(1, cap)) * 100));
           return `
             <div class="card">
-              <div style="display:flex;justify-content:space-between;align-items:center">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
                 <strong>${esc(acc.displayName)}</strong>
                 <span class="status-badge ${acc.status.toLowerCase()}">${esc(acc.status)}</span>
               </div>
-              <small style="display:block;color:var(--on-surface-variant);margin:4px 0 8px">Priority #${acc.priority + 1} • ${esc(acc.accountIdentifier)}</small>
-              <div style="font-size:0.85rem;margin-bottom:6px">Uploaded by CloudVault: <strong>${formatBytes(acc.appUsedBytes)}</strong></div>
+              <small style="display:block;color:var(--ink-subtle);margin-bottom:10px">Priority #${acc.priority + 1} • ${esc(acc.accountIdentifier)}</small>
+              <div style="font-size:0.86rem;margin-bottom:8px">App stored: <strong>${formatBytes(acc.appUsedBytes)}</strong></div>
               ${isUnlim
-                ? `<small style="color:var(--ok);font-weight:600">Unlimited private channel • Channel ID: ${esc(acc.channelId || "Not selected")}</small>`
-                : `<small style="display:block;color:var(--on-surface-variant);margin-bottom:6px">Real Drive usage: ${formatBytes(acc.usedBytes)} / ${formatBytes(acc.totalBytes)} (Cap: ${acc.capBytes ? formatBytes(acc.capBytes) : "Unlimited"})</small>
+                ? `<small style="color:var(--mist);font-weight:600">Unlimited MTProto vault • Ch: ${esc(acc.channelId || "unselected")}</small>`
+                : `<small style="display:block;color:var(--ink-muted);margin-bottom:6px">Real Drive: ${formatBytes(acc.usedBytes)} / ${formatBytes(acc.totalBytes)}</small>
                    <div class="progress-bar"><div class="progress-fill ${pct >= 90 ? "danger" : pct >= 75 ? "warn" : ""}" style="width:${pct}%"></div></div>`}
             </div>
           `;
@@ -419,57 +424,45 @@
       </div>
 
       <div class="grid-2">
-        <div class="card guide-card" style="border-color:var(--primary)">
-          <h2>1. Connect Real Google Drive</h2>
+        <div class="card guide-card">
+          <h3>Connect Google Drive (OAuth)</h3>
           <ol>
-            <li>In Google Cloud Console → <strong>Google Auth platform → Clients</strong>, open your <strong>Web application</strong> OAuth client.</li>
-            <li>Add this exact <strong>Authorized redirect URI</strong>:
-              <div class="copy-box" style="margin:6px 0"><code id="redirectUriCode">${esc(redirectUri)}</code><button type="button" class="btn btn-outline btn-sm" id="copyRedirectBtn">Copy</button></div>
+            <li>In Google Cloud Console → <strong>Google Auth platform → Clients</strong>, open your <strong>Web application</strong> client.</li>
+            <li>Add this Authorized redirect URI:
+              <div class="copy-box" style="margin:6px 0"><code>${esc(redirectUri)}</code><button type="button" class="btn btn-outline btn-sm" id="copyRedirectBtn">Copy</button></div>
             </li>
-            <li>Save your <strong>Web Client ID &amp; Client Secret</strong> in <strong>Settings</strong>.</li>
-            <li>Open <strong>Accounts → + Connect Google Drive (OAuth)</strong> for each Gmail account!</li>
+            <li>Save Client ID &amp; Secret under <strong>Routing &amp; Security</strong>, then link accounts via <strong>Connected Accounts</strong>.</li>
           </ol>
         </div>
-        <div class="card guide-card" style="border-color:var(--secondary)">
-          <h2>2. Connect Real Telegram Vault</h2>
+        <div class="card guide-card">
+          <h3>Connect Telegram Vault (MTProto)</h3>
           <ol>
-            <li>Visit <strong>my.telegram.org</strong> → <em>API development tools</em> and copy <strong>API ID</strong> &amp; <strong>API Hash</strong>.</li>
-            <li>Open <strong>Accounts → + Connect Telegram</strong>.</li>
-            <li>Enter API ID, API Hash, and your phone number → enter OTP (and optional 2FA password).</li>
-            <li>Click <strong>Create Private Vault Channel</strong> (or select an existing channel).</li>
+            <li>Visit <strong>my.telegram.org</strong> → <em>API development tools</em> and copy your <strong>API ID</strong> &amp; <strong>API Hash</strong>.</li>
+            <li>Click <strong>Connected Accounts → + Connect Telegram</strong>.</li>
+            <li>Enter API ID, API Hash, phone, OTP, and optional 2FA password, then create or pick your private channel.</li>
           </ol>
         </div>
       </div>
     `;
 
-    $("#copyRedirectBtn")?.addEventListener("click", () => {
-      navigator.clipboard?.writeText(redirectUri).then(() => toast("Copied Redirect URI!"));
-    });
-    $("#syncQuotasBtn")?.addEventListener("click", async () => {
-      toast("Syncing real Google Drive quotas...");
-      try {
-        const res = await api("/api/accounts/sync-quotas", { method: "POST" });
-        toast(`Synced ${res.results.length} Google Drive account(s).`);
-        await refreshState();
-      } catch (err) { toast(err.message); }
-    });
+    $("#copyRedirectBtn")?.addEventListener("click", () => navigator.clipboard?.writeText(redirectUri).then(() => toast("Copied Redirect URI!")));
     $("#freeSpaceBtn")?.addEventListener("click", openSafeDeleteDialog);
   }
 
+  // ---------- Queue ----------
   function renderQueue() {
     const s = appState.settings;
     const pending = appState.files.filter((f) => f.status === "PENDING").length;
     const uploading = appState.files.filter((f) => f.status === "UPLOADING").length;
     const uploaded = appState.files.filter((f) => f.status === "UPLOADED").length;
     const failed = appState.files.filter((f) => f.status === "FAILED").length;
-    const qMap = new Map(appState.queue.map((q) => [q.assetId, q]));
     const snapTime = s.lastSnapshotAtMillis ? new Date(s.lastSnapshotAtMillis).toLocaleString() : "Never";
 
     $("#queueContainer").innerHTML = `
-      <div class="card card-primary">
-        <div style="font-weight:700;margin-bottom:4px">Pending: ${pending} • Uploading: ${uploading} • Synced: ${uploaded} • Failed: ${failed}</div>
-        <div style="font-size:0.8rem;margin-bottom:10px">
-          Status: <strong>${s.pauseAllUploads ? "PAUSED" : "ACTIVE"}</strong> • Parallel uploads: <strong>${s.maxConcurrentUploads}</strong> • Last cloud snapshot: <strong>${esc(snapTime)}</strong>
+      <div class="card card-hero">
+        <div class="kpi-meta" style="color:var(--ink);font-weight:500">
+          <span>Pending: ${pending}</span><span>Uploading: ${uploading}</span><span>Synced: ${uploaded}</span><span>Failed: ${failed}</span>
+          <span>•</span><span>${s.pauseAllUploads ? "PAUSED" : "ACTIVE"}</span><span>•</span><span>${s.maxConcurrentUploads} parallel</span><span>•</span><span>Snapshot: ${esc(snapTime)}</span>
         </div>
         <div class="row-actions">
           <button type="button" class="btn btn-primary btn-sm" id="qRunBtn">Upload Now</button>
@@ -481,26 +474,23 @@
       </div>
       ${appState.files.map((f) => {
         const pct = f.status === "UPLOADED" ? 100 : f.sizeBytes ? Math.round(((f.bytesUploaded || 0) / f.sizeBytes) * 100) : 0;
-        const q = qMap.get(f.id);
         return `
-          <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+          <div class="list-card" style="flex-direction:column;align-items:stretch;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
               <strong>${esc(f.fileName)}</strong>
               <span class="status-badge ${f.status.toLowerCase()}">${esc(f.status)}</span>
             </div>
-            <small style="color:var(--on-surface-variant);display:block;margin-bottom:6px">
-              ${formatBytes(f.sizeBytes)} • ${esc(f.bucketName || "Uploads")} • ${f.status === "UPLOADED" ? `Stored on ${esc(accountById(f.targetAccountId)?.displayName || f.primaryProvider)}` : `${pct}%`}
-            </small>
-            ${f.status === "UPLOADING" || f.status === "FAILED" ? `<div class="progress-bar" style="margin-bottom:6px"><div class="progress-fill ${f.status === "FAILED" ? "danger" : ""}" style="width:${pct}%"></div></div>` : ""}
+            <small style="color:var(--ink-muted)">${formatBytes(f.sizeBytes)} • ${esc(f.bucketName || "Uploads")} • ${f.status === "UPLOADED" ? `Stored on ${esc(accountById(f.targetAccountId)?.displayName || f.primaryProvider)}` : `${pct}%`}</small>
+            ${f.status !== "UPLOADED" ? `<div class="progress-bar"><div class="progress-fill ${f.status === "FAILED" ? "danger" : ""}" style="width:${pct}%"></div></div>` : ""}
             ${f.status === "FAILED" ? `
               <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.78rem;color:var(--danger)">
-                <span>Retry #${f.retryCount || 1} • ${esc(f.lastError || q?.lastError || "Error")}</span>
+                <span>Retry #${f.retryCount || 1} • ${esc(f.lastError || "Error")}</span>
                 <button type="button" class="btn btn-outline btn-sm" data-retry-id="${f.id}">Retry Now</button>
               </div>
             ` : ""}
           </div>
         `;
-      }).join("") || `<div class="card empty-state"><p>Queue is empty. Drop files in Gallery or scan a watch folder.</p></div>`}
+      }).join("") || `<div class="card empty-state"><p>Queue is clear. Drop files into Gallery or configure Watch Folders below.</p></div>`}
     `;
 
     $("#qRunBtn").addEventListener("click", async () => { await api("/api/queue/run", { method: "POST", body: JSON.stringify({ ignoreBackoff: true }) }); await refreshState(); });
@@ -516,14 +506,14 @@
     $$("[data-retry-id]").forEach((b) => b.addEventListener("click", async () => { await api(`/api/queue/retry/${b.dataset.retryId}`, { method: "POST" }); await refreshState(); }));
   }
 
+  // ---------- Settings ----------
   function renderSettings() {
     const s = appState.settings;
     const redirectUri = `${location.origin}/api/auth/google/callback`;
     $("#settingsContainer").innerHTML = `
       <div class="card">
-        <h2>Google OAuth &amp; Telegram BYO Credentials</h2>
-        <p class="subtitle">Stored locally encrypted with AES-256-GCM (<code>data/master.key</code>, mode 0600). Never logged or committed.</p>
-        <div class="field"><label>Google Web OAuth Redirect URI (add in Google Cloud Console)</label>
+        <h3>Google OAuth &amp; Telegram BYO Credentials</h3>
+        <div class="field"><label>Google Web OAuth Redirect URI</label>
           <div class="copy-box"><code>${esc(redirectUri)}</code><button type="button" class="btn btn-outline btn-sm" id="setCopyUri">Copy</button></div>
         </div>
         <div class="grid-2">
@@ -534,57 +524,45 @@
           <div class="field"><label for="setTgId">Telegram API ID</label><input id="setTgId" type="number" value="${s.telegramApiId || ""}" placeholder="12345678"></div>
           <div class="field"><label for="setTgHash">Telegram API Hash ${s.telegramApiHashConfigured ? "(saved ✓)" : ""}</label><input id="setTgHash" type="password" placeholder="${s.telegramApiHashConfigured ? "Leave blank to keep existing" : "32-char hash"}"></div>
         </div>
-        <div class="row-actions" style="margin-top:10px">
+        <div class="row-actions" style="margin-top:14px">
           <button type="button" class="btn btn-primary btn-sm" id="saveCredsBtn">Save Credentials</button>
           <button type="button" class="btn btn-outline btn-sm" id="setOpenAccountsBtn">Connect Accounts</button>
         </div>
       </div>
 
-      <div class="card">
-        <h2>Smart Tiered Routing Policy</h2>
-        <div class="field">
-          <label for="setStrategy">Strategy</label>
-          <select id="setStrategy">
-            <option value="SMART_TIERED" ${s.routingStrategy === "SMART_TIERED" ? "selected" : ""}>SMART_TIERED</option>
-            <option value="MOST_FREE_SPACE" ${s.routingStrategy === "MOST_FREE_SPACE" ? "selected" : ""}>MOST_FREE_SPACE</option>
-            <option value="PRIORITY" ${s.routingStrategy === "PRIORITY" ? "selected" : ""}>PRIORITY</option>
-          </select>
-        </div>
-        <div class="grid-2">
+      <div class="grid-2">
+        <div class="card">
+          <h3>Smart Tiered Routing Policy</h3>
+          <div class="field">
+            <label for="setStrategy">Strategy</label>
+            <select id="setStrategy">
+              <option value="SMART_TIERED" ${s.routingStrategy === "SMART_TIERED" ? "selected" : ""}>SMART_TIERED</option>
+              <option value="MOST_FREE_SPACE" ${s.routingStrategy === "MOST_FREE_SPACE" ? "selected" : ""}>MOST_FREE_SPACE</option>
+              <option value="PRIORITY" ${s.routingStrategy === "PRIORITY" ? "selected" : ""}>PRIORITY</option>
+            </select>
+          </div>
           <div class="field"><label for="setThreshold">Tiered Threshold (MB): <strong id="tVal">${s.tieredThresholdMb}</strong></label><input type="range" id="setThreshold" min="1" max="500" value="${s.tieredThresholdMb}"></div>
           <div class="field"><label for="setOverflow">Drive Pool Overflow (%): <strong id="oVal">${s.driveOverflowPercent}%</strong></label><input type="range" id="setOverflow" min="50" max="98" value="${s.driveOverflowPercent}"></div>
-        </div>
-        <div class="card" style="margin-top:12px;background:var(--surface-low)">
-          <strong>Live Router Test (against your real connected accounts)</strong>
           <div class="grid-2">
-            <div class="field"><label for="simName">File name</label><input id="simName" value="video_4k.mp4"></div>
+            <div class="field"><label for="simName">Test file name</label><input id="simName" value="video_4k.mp4"></div>
             <div class="field"><label for="simSize">Size (MB)</label><input id="simSize" type="number" value="80" min="1"></div>
           </div>
           <div class="router-result" id="simOut"></div>
         </div>
-      </div>
 
-      <div class="card">
-        <h2>Encryption, Rules &amp; Watch Folders</h2>
-        <div class="setting-row"><label for="swEnc"><strong>Client-Side AES-256-GCM Encryption</strong><small>Exact same 1 MiB chunked wire format as CloudVault Android</small></label><input id="swEnc" type="checkbox" switch ${s.encryptionEnabled ? "checked" : ""}></div>
-        <div class="setting-row"><label for="swStrict"><strong>Strict Safe Delete</strong><small>Download, decrypt, and verify SHA-256 before deleting local copies</small></label><input id="swStrict" type="checkbox" switch ${s.strictDeleteVerification ? "checked" : ""}></div>
-        <div class="setting-row"><label for="swSnap"><strong>Auto Encrypted DB Snapshot</strong><small>Backup SQLite index (zero tokens) after upload batches</small></label><input id="swSnap" type="checkbox" switch ${s.autoSnapshotEnabled ? "checked" : ""}></div>
-        <div class="field"><label for="setConc">Max Parallel Uploads: <strong id="cVal">${s.maxConcurrentUploads}</strong></label><input type="range" id="setConc" min="1" max="4" value="${s.maxConcurrentUploads}"></div>
-        <div class="field"><label for="setPass">Optional Recovery Passphrase (PBKDF2 120,000 iter → AES-256 key)</label>
-          <div class="row-actions"><input id="setPass" type="password" placeholder="Min 6 chars" style="flex:1"><button type="button" class="btn btn-outline btn-sm" id="setPassBtn">Apply Passphrase</button></div>
-        </div>
-        <div class="field"><label for="setWatchFolders">Watch Folders on Laptop (one absolute path per line, e.g. <code>~/Pictures</code>)</label>
-          <textarea id="setWatchFolders" rows="3" style="font:inherit;padding:8px;border-radius:8px;border:1px solid var(--outline);background:var(--surface-low);color:var(--on-surface)">${esc((s.watchFolders || []).join("\n"))}</textarea>
-          <div class="row-actions" style="margin-top:6px"><button type="button" class="btn btn-outline btn-sm" id="saveFoldersBtn">Save &amp; Scan Folders</button></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>Theme</h2>
-        <div class="row-actions">
-          <button type="button" class="chip" data-th="system">System</button>
-          <button type="button" class="chip" data-th="light">Light</button>
-          <button type="button" class="chip" data-th="dark">Dark</button>
+        <div class="card">
+          <h3>Encryption, Rules &amp; Watch Folders</h3>
+          <div class="setting-row"><label for="swEnc"><strong>AES-256-GCM Encryption</strong><small>1 MiB chunks matching CloudVault Android</small></label><input id="swEnc" type="checkbox" switch ${s.encryptionEnabled ? "checked" : ""}></div>
+          <div class="setting-row"><label for="swStrict"><strong>Strict Safe Delete</strong><small>Download, decrypt, and verify SHA-256</small></label><input id="swStrict" type="checkbox" switch ${s.strictDeleteVerification ? "checked" : ""}></div>
+          <div class="setting-row"><label for="swSnap"><strong>Auto DB Snapshot</strong><small>Backup encrypted index after batches</small></label><input id="swSnap" type="checkbox" switch ${s.autoSnapshotEnabled ? "checked" : ""}></div>
+          <div class="field"><label for="setConc">Max Parallel Uploads: <strong id="cVal">${s.maxConcurrentUploads}</strong></label><input type="range" id="setConc" min="1" max="4" value="${s.maxConcurrentUploads}"></div>
+          <div class="field"><label for="setPass">Recovery Passphrase (PBKDF2 120k iter)</label>
+            <div class="row-actions"><input id="setPass" type="password" placeholder="Min 6 chars" style="flex:1"><button type="button" class="btn btn-outline btn-sm" id="setPassBtn">Apply</button></div>
+          </div>
+          <div class="field"><label for="setWatchFolders">Watch Folders (one per line, e.g. <code>~/Pictures</code>)</label>
+            <textarea id="setWatchFolders" rows="2">${esc((s.watchFolders || []).join("\n"))}</textarea>
+            <div class="row-actions" style="margin-top:6px"><button type="button" class="btn btn-outline btn-sm" id="saveFoldersBtn">Save &amp; Scan</button></div>
+          </div>
         </div>
       </div>
     `;
@@ -601,7 +579,7 @@
           telegramApiHash: $("#setTgHash").value.trim() || undefined,
         }),
       });
-      toast("Credentials saved & encrypted at rest.");
+      toast("Credentials saved & encrypted locally.");
       await refreshState();
     });
 
@@ -620,17 +598,16 @@
       try {
         await api("/api/settings/passphrase", { method: "POST", body: JSON.stringify({ passphrase: $("#setPass").value }) });
         $("#setPass").value = "";
-        toast("Derived and saved AES-256-GCM key from passphrase.");
+        toast("AES-256-GCM key derived from passphrase.");
       } catch (err) { toast(err.message); }
     });
     $("#saveFoldersBtn").addEventListener("click", async () => {
       const list = $("#setWatchFolders").value.split("\n").map((x) => x.trim()).filter(Boolean);
       await api("/api/settings", { method: "PATCH", body: JSON.stringify({ watchFolders: list }) });
       const res = await api("/api/files/scan-folders", { method: "POST" });
-      toast(`Saved folders. Scan: ${res.added} added, ${res.duplicates} dupes.`);
+      toast(`Scan complete: ${res.added} added, ${res.duplicates} duplicates skipped.`);
       await refreshState();
     });
-    $$("[data-th]").forEach((b) => b.addEventListener("click", () => setThemeMode(b.dataset.th)));
 
     const runSim = async () => {
       try {
@@ -648,7 +625,7 @@
     $("#simSize").addEventListener("input", runSim);
   }
 
-  // ---- Accounts Dialog ----
+  // ---------- Accounts / Telegram / BYO Drive / Safe Delete Modals ----------
   function openAccountsDialog() {
     renderAccountsBody();
     $("#accountsDialog").showModal();
@@ -657,7 +634,7 @@
   function renderAccountsBody() {
     const p = appState.drivePoolSummary;
     $("#accountsBody").innerHTML = `
-      ${p.accountCount ? `<div class="card card-secondary"><strong>Drive Pool (${p.accountCount})</strong> — Free: ${formatBytes(p.freeBytes)} • Used: ${formatBytes(p.usedBytes)} / ${formatBytes(p.effectiveCapBytes)}</div>` : ""}
+      ${p.accountCount ? `<div class="card card-pool"><strong>Drive Pool (${p.accountCount})</strong> — Free: ${formatBytes(p.freeBytes)} • Used: ${formatBytes(p.usedBytes)} / ${formatBytes(p.effectiveCapBytes)}</div>` : ""}
       <div class="row-actions">
         <a class="btn btn-primary btn-sm" href="/api/auth/google/start">+ Connect Google Drive (OAuth)</a>
         <button type="button" class="btn btn-outline btn-sm" id="accByoDriveBtn">+ BYO Refresh Token</button>
@@ -665,27 +642,26 @@
       </div>
       <div class="list-stack">
         ${appState.accounts.map((acc, i) => `
-          <div class="card" style="padding:12px">
+          <div class="card" style="padding:14px">
             <div style="display:flex;justify-content:space-between;align-items:center">
               <div>
                 <strong>#${i + 1} ${esc(acc.displayName)}</strong>
-                <small style="display:block;color:var(--on-surface-variant)">${esc(acc.backendType)} • ${esc(acc.accountIdentifier)}${acc.channelId ? ` • ch:${esc(acc.channelId)}` : ""}</small>
+                <small style="display:block;color:var(--ink-muted)">${esc(acc.backendType)} • ${esc(acc.accountIdentifier)}${acc.channelId ? ` • ch:${esc(acc.channelId)}` : ""}</small>
               </div>
               <span class="status-badge ${acc.status.toLowerCase()}">${esc(acc.status)}</span>
             </div>
-            <div style="font-size:0.78rem;margin:6px 0">Used: ${formatBytes(acc.usedBytes)} • App: ${formatBytes(acc.appUsedBytes)} • Cap: ${acc.capBytes ? formatBytes(acc.capBytes) : "Unlimited"}</div>
+            <div style="font-size:0.78rem;color:var(--ink-muted);margin:6px 0">Used: ${formatBytes(acc.usedBytes)} • App: ${formatBytes(acc.appUsedBytes)} • Cap: ${acc.capBytes ? formatBytes(acc.capBytes) : "Unlimited"}</div>
             <div class="row-actions">
-              ${acc.backendType === "TELEGRAM" ? `<button type="button" class="btn btn-primary btn-sm" data-tg-channels="${acc.id}">Pick/Create Channel</button>` : ""}
+              ${acc.backendType === "TELEGRAM" ? `<button type="button" class="btn btn-accent btn-sm" data-tg-channels="${acc.id}">Pick/Create Channel</button>` : ""}
               <button type="button" class="btn btn-outline btn-sm" data-toggle-acc="${acc.id}">${acc.isEnabled ? "Disable" : "Enable"}</button>
               <button type="button" class="btn btn-outline btn-sm" data-up-acc="${acc.id}" ${i === 0 ? "disabled" : ""}>↑</button>
               <button type="button" class="btn btn-outline btn-sm" data-down-acc="${acc.id}" ${i === appState.accounts.length - 1 ? "disabled" : ""}>↓</button>
               <button type="button" class="btn btn-danger btn-sm" data-del-acc="${acc.id}">Remove</button>
             </div>
           </div>
-        `).join("") || `<p class="subtitle">No accounts linked yet. Save your OAuth Client ID/Secret in Settings or use Telegram API ID/Hash below.</p>`}
+        `).join("") || `<p style="color:var(--ink-muted);font-size:0.88rem">No accounts connected yet. Save Google OAuth credentials under Routing &amp; Security or link Telegram directly above.</p>`}
       </div>
     `;
-
     $("#accByoDriveBtn").addEventListener("click", () => { $("#accountsDialog").close(); openByoDriveDialog(); });
     $("#accTgBtn").addEventListener("click", () => { $("#accountsDialog").close(); openTelegramAuthDialog(); });
     $$("[data-toggle-acc]").forEach((b) => b.addEventListener("click", async () => {
@@ -712,12 +688,12 @@
 
   function openByoDriveDialog() {
     $("#byoDriveBody").innerHTML = `
-      <p class="subtitle">Verifies refresh token live against Google OAuth &amp; Drive <code>about.get</code> before saving encrypted in SQLite.</p>
-      <div class="field"><label for="byoEmail">Google Email (optional — auto-detected)</label><input id="byoEmail" placeholder="you@gmail.com"></div>
-      <div class="field"><label for="byoCid">OAuth Client ID (blank = use Settings)</label><input id="byoCid"></div>
-      <div class="field"><label for="byoSec">OAuth Client Secret (blank = use Settings)</label><input id="byoSec" type="password"></div>
+      <p style="margin:0;color:var(--ink-muted);font-size:0.86rem">Verifies refresh token live against Google OAuth &amp; Drive <code>about.get</code> before sealing in SQLite.</p>
+      <div class="field"><label for="byoEmail">Google Email (optional)</label><input id="byoEmail" placeholder="you@gmail.com"></div>
+      <div class="field"><label for="byoCid">OAuth Client ID (blank = use saved)</label><input id="byoCid"></div>
+      <div class="field"><label for="byoSec">OAuth Client Secret (blank = use saved)</label><input id="byoSec" type="password"></div>
       <div class="field"><label for="byoRt">Refresh Token</label><input id="byoRt" type="password" placeholder="1//0g..."></div>
-      <div class="field"><label for="byoCap">App Cap (GB, default 14)</label><input id="byoCap" type="number" value="14"></div>
+      <div class="field"><label for="byoCap">App Cap (GB)</label><input id="byoCap" type="number" value="14"></div>
       <button type="button" class="btn btn-primary" id="byoSubmitBtn">Verify &amp; Link Account</button>
     `;
     $("#byoSubmitBtn").addEventListener("click", async () => {
@@ -772,10 +748,10 @@
         if (res.needsPassword) {
           tgNeedsPassword = true;
           $("#tg2faWrap").hidden = false;
-          toast("2FA enabled — enter your Telegram cloud password.");
+          toast("2FA enabled — enter your cloud password.");
           return;
         }
-        toast(`Connected ${res.account.displayName}! Choose or create a private vault channel.`);
+        toast(`Connected ${res.account.displayName}! Pick or create a private vault channel.`);
         await refreshState();
         openTelegramChannelsDialog(res.account.id);
       } catch (err) { toast(err.message); }
@@ -785,13 +761,13 @@
 
   async function openTelegramChannelsDialog(accountId) {
     $("#telegramTitle").textContent = "Select or Create Vault Channel";
-    $("#telegramBody").innerHTML = `<p class="subtitle">Loading your Telegram channels...</p>`;
+    $("#telegramBody").innerHTML = `<p style="color:var(--ink-muted)">Loading Telegram channels...</p>`;
     if (!$("#telegramDialog").open) $("#telegramDialog").showModal();
     try {
       const { channels } = await api(`/api/accounts/${accountId}/telegram/channels`);
       $("#telegramBody").innerHTML = `
         <div class="row-actions">
-          <input id="newChName" value="CloudVault Private Vault" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--outline)">
+          <input id="newChName" value="CloudVault Private Vault" style="flex:1;padding:8px 10px;border-radius:6px;border:1px solid var(--line-strong);background:var(--bg);color:var(--ink)">
           <button type="button" class="btn btn-primary btn-sm" id="createChBtn">+ Create Private Channel</button>
         </div>
         <div class="list-stack">
@@ -800,7 +776,7 @@
               <div class="list-card-meta"><strong>${esc(ch.title)}</strong><small>ID: ${esc(ch.channelId)} • ${ch.isBroadcast ? "Channel" : "Supergroup"}</small></div>
               <button type="button" class="btn btn-outline btn-sm" data-pick-ch="${esc(ch.channelId)}" data-pick-hash="${esc(ch.accessHash)}">Use</button>
             </div>
-          `).join("") || `<p class="subtitle">No existing channels found — create a new private vault channel above.</p>`}
+          `).join("") || `<p style="color:var(--ink-muted)">No existing channels found — create a private vault channel above.</p>`}
         </div>
       `;
       $("#createChBtn").addEventListener("click", async () => {
@@ -823,18 +799,16 @@
   }
 
   async function openSafeDeleteDialog() {
-    $("#safeDeleteBody").innerHTML = `<p class="subtitle">Verifying remote backups...</p>`;
+    $("#safeDeleteBody").innerHTML = `<p style="color:var(--ink-muted)">Verifying remote backups...</p>`;
     $("#safeDeleteDialog").showModal();
     try {
       const plan = await api("/api/cleanup/verify-free", { method: "POST", body: JSON.stringify({ dryRun: true, strictMode: appState.settings.strictDeleteVerification }) });
       const total = plan.verified.reduce((s, f) => s + f.sizeBytes, 0);
       $("#safeDeleteBody").innerHTML = `
-        <p style="margin:0;font-size:0.86rem">Mode: <strong>${plan.strictMode ? "Strict (download + decrypt + SHA-256 verify)" : "Standard (remote ID + size match)"}</strong></p>
-        <div class="card card-primary"><strong>Verified ready to free: ${plan.verified.length} (${formatBytes(total)})</strong><ul>${plan.verified.map((v) => `<li>${esc(v.fileName)} (${formatBytes(v.sizeBytes)})</li>`).join("") || "<li>None</li>"}</ul></div>
-        <div class="card" style="background:var(--danger-container);color:var(--on-danger-container)"><strong>Rejected / blocked: ${plan.rejected.length}</strong><ul>${plan.rejected.map((r) => `<li>${esc(r.fileName)} — ${esc(r.reason)}</li>`).join("") || "<li>None</li>"}</ul></div>
-        <div class="row-actions">
-          <button type="button" class="btn btn-primary" id="doFreeBtn" ${plan.verified.length ? "" : "disabled"}>Delete Verified Local Staging Copies</button>
-        </div>
+        <p style="margin:0;font-size:0.86rem">Mode: <strong>${plan.strictMode ? "Strict (download + decrypt + SHA-256)" : "Standard (remote ID + size match)"}</strong></p>
+        <div class="card card-hero"><strong>Verified ready to free: ${plan.verified.length} (${formatBytes(total)})</strong><ul>${plan.verified.map((v) => `<li>${esc(v.fileName)} (${formatBytes(v.sizeBytes)})</li>`).join("") || "<li>None</li>"}</ul></div>
+        <div class="card" style="border-color:rgb(240 138 123 / 0.4);background:var(--danger-soft);color:var(--danger)"><strong>Rejected / blocked: ${plan.rejected.length}</strong><ul>${plan.rejected.map((r) => `<li>${esc(r.fileName)} — ${esc(r.reason)}</li>`).join("") || "<li>None</li>"}</ul></div>
+        <button type="button" class="btn btn-primary" id="doFreeBtn" ${plan.verified.length ? "" : "disabled"}>Delete Verified Local Staging Copies</button>
       `;
       $("#doFreeBtn")?.addEventListener("click", async () => {
         const res = await api("/api/cleanup/verify-free", { method: "POST", body: JSON.stringify({ dryRun: false, strictMode: appState.settings.strictDeleteVerification }) });
@@ -848,14 +822,16 @@
   }
 
   function renderAll() {
-    renderRail();
-    if (activeScreen === "gallery") renderGallery();
-    else if (activeScreen === "dashboard") renderDashboard();
-    else if (activeScreen === "queue") renderQueue();
-    else if (activeScreen === "settings") renderSettings();
+    renderStrip();
+    renderGallery();
+    renderDashboard();
+    renderQueue();
+    const settingsEl = $("#section-settings");
+    if (!settingsEl.contains(document.activeElement)) {
+      renderSettings();
+    }
   }
 
-  // Handle OAuth redirect toast param cleanly
   const params = new URLSearchParams(location.search);
   if (params.get("toast")) {
     toast(params.get("toast"));
