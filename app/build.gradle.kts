@@ -120,6 +120,8 @@ dependencies {
   implementation(libs.androidx.media3.session)
   implementation(libs.coil.compose)
   implementation(libs.coil.video)
+  implementation(libs.telephoto.zoomable.coil3)
+  implementation(libs.android.image.cropper)
 
   // Serialization, HTTP & Storage Backends
   implementation(libs.kotlinx.serialization.json)

@@ -150,8 +150,11 @@ fun GalleryScreen(
 
     MediaViewerDialog(
         state = viewerState,
+        visualItems = state.visualItems,
+        onSelectRecord = viewModel::openMediaItem,
         onDismiss = viewModel::closeViewer,
         onChooseDestination = { record -> uploadTargetRecord = record },
+        onCroppedImageSaved = viewModel::saveCroppedImage,
     )
 
     uploadTargetRecord?.let { target ->

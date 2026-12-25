@@ -1,8 +1,11 @@
 package com.cloudvault.app.ui.gallery
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
@@ -54,6 +57,7 @@ data class GalleryDateGroup(
 
 data class GalleryUiState(
     val visualGroups: List<GalleryDateGroup> = emptyList(),
+    val visualItems: List<FileRecordEntity> = emptyList(),
     val audioItems: List<FileRecordEntity> = emptyList(),
     val documentItems: List<FileRecordEntity> = emptyList(),
     val allFiles: List<FileRecordEntity> = emptyList(),
@@ -99,8 +103,10 @@ class GalleryViewModel @Inject constructor(
         val visuals = items.filter { it.category == MediaCategory.IMAGE || it.category == MediaCategory.VIDEO }
         val audio = items.filter { it.category == MediaCategory.AUDIO }
         val docs = items.filter { it.category == MediaCategory.DOCUMENT }
+        val groupedVisuals = groupByDate(visuals, settings.timelineGrouping)
         GalleryUiState(
-            visualGroups = groupByDate(visuals, settings.timelineGrouping),
+            visualGroups = groupedVisuals,
+            visualItems = groupedVisuals.flatMap { it.items },
             audioItems = audio,
             documentItems = docs,
             allFiles = items,
@@ -432,6 +438,80 @@ class GalleryViewModel @Inject constructor(
 
     fun closeViewer() {
         _viewerState.value = ViewerState.Closed
+    }
+
+    fun saveCroppedImage(sourceRecord: FileRecordEntity, croppedUri: Uri) {
+        viewModelScope.launch {
+            _fileActionMessage.value = "Saving edited copy..."
+            val savedRecord = withContext(Dispatchers.IO) {
+                runCatching {
+                    val base = sourceRecord.fileName.substringBeforeLast('.').take(60)
+                    val newName = "${base}_edit_${System.currentTimeMillis() % 100_000}.jpg"
+                    val tempDir = File(context.filesDir, "edited_imports").apply { mkdirs() }
+                    val tempFile = File.createTempFile("edit_", ".jpg", tempDir)
+                    context.contentResolver.openInputStream(croppedUri)?.use { input ->
+                        FileOutputStream(tempFile).use { output -> input.copyTo(output) }
+                    } ?: throw IllegalStateException("Cannot read cropped image")
+
+                    val actualSize = tempFile.length()
+                    val sha256 = Sha256Hasher.hash(tempFile)
+                    var finalContentUri = Uri.fromFile(tempFile).toString()
+                    var finalLocalPath: String? = tempFile.absolutePath
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Images.Media.DISPLAY_NAME, newName)
+                            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CloudVault")
+                            put(MediaStore.Images.Media.IS_PENDING, 1)
+                        }
+                        val insertedUri = runCatching {
+                            context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        }.getOrNull()
+                        if (insertedUri != null) {
+                            val copied = runCatching {
+                                context.contentResolver.openOutputStream(insertedUri)?.use { out ->
+                                    tempFile.inputStream().use { inp -> inp.copyTo(out) }
+                                }
+                                values.clear()
+                                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                                context.contentResolver.update(insertedUri, values, null, null)
+                            }.isSuccess
+                            if (copied) {
+                                finalContentUri = insertedUri.toString()
+                                finalLocalPath = null
+                                tempFile.delete()
+                            }
+                        }
+                    }
+
+                    val nowSec = System.currentTimeMillis() / 1000L
+                    val record = FileRecordEntity(
+                        contentUri = finalContentUri,
+                        localPath = finalLocalPath,
+                        fileName = newName,
+                        mimeType = "image/jpeg",
+                        category = MediaCategory.IMAGE,
+                        bucketName = "CloudVault",
+                        relativePath = "Pictures/CloudVault/",
+                        sizeBytes = actualSize,
+                        sha256 = sha256,
+                        dateAddedSeconds = nowSec,
+                        dateModifiedSeconds = nowSec,
+                        status = FileStatus.LOCAL_ONLY,
+                    )
+                    val newId = fileRecordDao.insertIgnore(record)
+                    if (newId > 0L) record.copy(id = newId) else fileRecordDao.findBySha256(sha256)
+                }.getOrNull()
+            }
+
+            if (savedRecord != null) {
+                _fileActionMessage.value = "Saved edited copy: ${savedRecord.fileName}"
+                openMediaItem(savedRecord)
+            } else {
+                _fileActionMessage.value = "Could not save cropped image."
+            }
+        }
     }
 
     fun playAudioTrack(index: Int) {

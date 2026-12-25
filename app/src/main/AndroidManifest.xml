@@ -44,6 +44,13 @@
             </intent-filter>
         </activity>
 
+        <!-- CanHub / Vanniktech Android-Image-Cropper activity (crop, rotate, flip) -->
+        <activity
+            android:name="com.canhub.cropper.CropImageActivity"
+            android:exported="false"
+            tools:replace="android:exported"
+            android:theme="@style/Base.Theme.AppCompat" />
+
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
