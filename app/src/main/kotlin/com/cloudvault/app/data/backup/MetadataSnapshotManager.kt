@@ -95,12 +95,38 @@ data class EncryptedSnapshotEnvelope(
     val payloadBase64: String,
 )
 
+data class RestoreSummary(
+    val restoredCount: Int,
+    val skippedUnbackedCount: Int,
+    val skippedDuplicateCount: Int,
+)
+
 /**
  * Pure JVM-testable codec for encrypting and decrypting [CloudVaultSnapshot] backups.
  * Deliberately excludes OAuth tokens and TDLib sessions from exported snapshots.
  */
 object SnapshotCodec {
     private val json = Json { ignoreUnknownKeys = true }
+
+    /** Returns only files that have actually completed backup and have a valid remote reference. */
+    fun filterBackedUpEntries(files: List<SnapshotFileEntry>): List<SnapshotFileEntry> =
+        files.filter { it.status == FileStatus.UPLOADED && !it.remoteId.isNullOrBlank() }
+
+    /** Maps an old device's account ID to the matching account ID on the current device by (backendType, accountIdentifier). */
+    fun resolveLocalAccountId(
+        oldAccountId: Long?,
+        snapshotAccounts: List<SnapshotAccountEntry>,
+        localAccounts: List<BackendAccountEntity>,
+    ): Long? {
+        if (oldAccountId == null) return null
+        val oldAcc = snapshotAccounts.firstOrNull { it.id == oldAccountId } ?: return null
+        return localAccounts.firstOrNull {
+            it.backendType == oldAcc.backendType &&
+                it.accountIdentifier.equals(oldAcc.accountIdentifier, ignoreCase = true)
+        }?.id ?: localAccounts.firstOrNull {
+            it.backendType == oldAcc.backendType && it.isAuthenticated && it.isEnabled
+        }?.id
+    }
 
     fun encodeAndEncrypt(snapshot: CloudVaultSnapshot, cryptoEngine: PayloadCryptoEngine): String {
         val rawBytes = json.encodeToString(snapshot).toByteArray(Charsets.UTF_8)
@@ -134,20 +160,27 @@ object SnapshotCodec {
         files: List<FileRecordEntity>,
         routes: List<FolderRouteEntity>,
         exportedAtMillis: Long = System.currentTimeMillis(),
-    ): CloudVaultSnapshot = CloudVaultSnapshot(
-        exportedAtMillis = exportedAtMillis,
-        accounts = accounts.map {
-            SnapshotAccountEntry(
-                id = it.id,
-                backendType = it.backendType,
-                displayName = it.displayName,
-                accountIdentifier = it.accountIdentifier,
-                priority = it.priority,
-                capBytes = it.capBytes,
-                channelId = it.channelId,
-            )
-        },
-        files = files.map {
+        onlyUploaded: Boolean = false,
+    ): CloudVaultSnapshot {
+        val selectedFiles = if (onlyUploaded) {
+            files.filter { it.status == FileStatus.UPLOADED && !it.remoteId.isNullOrBlank() }
+        } else {
+            files
+        }
+        return CloudVaultSnapshot(
+            exportedAtMillis = exportedAtMillis,
+            accounts = accounts.map {
+                SnapshotAccountEntry(
+                    id = it.id,
+                    backendType = it.backendType,
+                    displayName = it.displayName,
+                    accountIdentifier = it.accountIdentifier,
+                    priority = it.priority,
+                    capBytes = it.capBytes,
+                    channelId = it.channelId,
+                )
+            },
+            files = selectedFiles.map {
             SnapshotFileEntry(
                 contentUri = it.contentUri,
                 fileName = it.fileName,
@@ -186,6 +219,7 @@ object SnapshotCodec {
             )
         },
     )
+    }
 }
 
 @Singleton
@@ -203,7 +237,8 @@ class MetadataSnapshotManager @Inject constructor(
         val accounts = backendAccountDao.getAll()
         val files = fileRecordDao.observeAll().first()
         val routes = folderRouteDao.getAll()
-        val snapshot = SnapshotCodec.toSnapshot(accounts, files, routes)
+        // Only index backed-up (UPLOADED) files so un-uploaded local files never appear on a new phone
+        val snapshot = SnapshotCodec.toSnapshot(accounts, files, routes, onlyUploaded = true)
         val envelopeJson = SnapshotCodec.encodeAndEncrypt(snapshot, payloadKeyStore.engine)
 
         val outFile = destination ?: File(context.filesDir, "snapshots/cloudvault_snapshot.enc.json")
@@ -246,11 +281,32 @@ class MetadataSnapshotManager @Inject constructor(
         compositeRef
     }
 
-    suspend fun restoreFromEncryptedFile(sourceFile: File): Result<Int> = runCatching {
+    suspend fun restoreFromEncryptedFile(
+        sourceFile: File,
+        onlyUploaded: Boolean = true,
+    ): Result<RestoreSummary> = runCatching {
         val snapshot = SnapshotCodec.decryptAndDecode(sourceFile.readText(), payloadKeyStore.engine)
+        val localAccounts = backendAccountDao.getAll()
+        val candidates = if (onlyUploaded) SnapshotCodec.filterBackedUpEntries(snapshot.files) else snapshot.files
+        val skippedUnbacked = snapshot.files.size - candidates.size
         var restoredFiles = 0
-        for (entry in snapshot.files) {
-            if (fileRecordDao.findBySha256(entry.sha256) != null) continue
+        var skippedDuplicates = 0
+
+        for (entry in candidates) {
+            if (fileRecordDao.findBySha256(entry.sha256) != null) {
+                skippedDuplicates++
+                continue
+            }
+            val mappedAccountId = SnapshotCodec.resolveLocalAccountId(
+                oldAccountId = entry.targetAccountId,
+                snapshotAccounts = snapshot.accounts,
+                localAccounts = localAccounts,
+            )
+            val mappedThumbAccountId = SnapshotCodec.resolveLocalAccountId(
+                oldAccountId = entry.thumbnailAccountId,
+                snapshotAccounts = snapshot.accounts,
+                localAccounts = localAccounts,
+            )
             val rowId = fileRecordDao.insertIgnore(
                 FileRecordEntity(
                     contentUri = entry.contentUri,
@@ -264,7 +320,7 @@ class MetadataSnapshotManager @Inject constructor(
                     dateAddedSeconds = entry.dateAddedSeconds,
                     dateModifiedSeconds = entry.dateModifiedSeconds,
                     status = entry.status,
-                    targetAccountId = entry.targetAccountId,
+                    targetAccountId = mappedAccountId,
                     primaryProvider = entry.primaryProvider,
                     remoteId = entry.remoteId,
                     remoteMetadata = entry.remoteMetadata,
@@ -277,12 +333,12 @@ class MetadataSnapshotManager @Inject constructor(
                     exifLatitude = entry.exifLatitude,
                     exifLongitude = entry.exifLongitude,
                     thumbnailRemoteRef = entry.thumbnailRemoteRef,
-                    thumbnailAccountId = entry.thumbnailAccountId,
+                    thumbnailAccountId = mappedThumbAccountId,
                     encryptionIv = entry.encryptionIv,
                     encryptionMetadata = entry.encryptionMetadata,
                 ),
             )
-            if (rowId > 0L) restoredFiles++
+            if (rowId > 0L) restoredFiles++ else skippedDuplicates++
         }
         snapshot.folderRoutes.forEach { route ->
             folderRouteDao.upsert(
@@ -294,6 +350,10 @@ class MetadataSnapshotManager @Inject constructor(
                 ),
             )
         }
-        restoredFiles
+        RestoreSummary(
+            restoredCount = restoredFiles,
+            skippedUnbackedCount = skippedUnbacked,
+            skippedDuplicateCount = skippedDuplicates,
+        )
     }
 }

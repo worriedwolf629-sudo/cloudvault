@@ -6,6 +6,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -81,6 +83,18 @@ fun SettingsScreen(
     var showTelegramDialog by remember { mutableStateOf(false) }
     var showAccountsDialog by remember { mutableStateOf(false) }
     var showSetupGuides by remember { mutableStateOf(false) }
+
+    val saveSnapshotLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) viewModel.saveSnapshotToUri(uri)
+    }
+
+    val restoreSnapshotLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) viewModel.restoreFromSnapshotUri(uri)
+    }
 
     if (showAccountsDialog) {
         AccountsDialog(
@@ -513,6 +527,45 @@ fun SettingsScreen(
                                 onClick = { viewModel.setMaxConcurrentUploads(n) },
                                 label = { Text("$n") },
                             )
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Lost Phone / New Phone Recovery",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        text = "CloudVault has no central login or password server — only you hold your keys. On a new phone, you get back every file that was already backed up (un-uploaded files stay only on the old phone).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        text = "1. Paste your saved Recovery Key above.\n2. Reconnect the same Telegram / Google Drive account(s) under Accounts.\n3. Tap Restore Backup File and pick your cloudvault_snapshot_*.enc.json file.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { viewModel.exportEncryptedSnapshot() }) {
+                            Text("Backup to Cloud")
+                        }
+                        OutlinedButton(onClick = { saveSnapshotLauncher.launch("cloudvault_snapshot.enc.json") }) {
+                            Text("Save Backup File")
+                        }
+                        OutlinedButton(onClick = { restoreSnapshotLauncher.launch(arrayOf("application/json", "*/*")) }) {
+                            Text("Restore Backup File")
                         }
                     }
                 }

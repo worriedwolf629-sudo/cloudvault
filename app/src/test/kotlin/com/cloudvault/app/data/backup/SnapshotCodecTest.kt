@@ -99,4 +99,62 @@ class SnapshotCodecTest {
         val encoded = SnapshotCodec.encodeAndEncrypt(snapshot, engineA)
         SnapshotCodec.decryptAndDecode(encoded, engineB)
     }
+
+    @Test
+    fun onlyUploadedFilesIncludedOnNewPhone_andAccountIdsRemapped() {
+        val oldDrive = BackendAccountEntity(
+            id = 10L,
+            backendType = BackendType.GOOGLE_DRIVE,
+            displayName = "Old Drive",
+            accountIdentifier = "me@example.com",
+            priority = 0,
+        )
+        val newDrive = BackendAccountEntity(
+            id = 99L,
+            backendType = BackendType.GOOGLE_DRIVE,
+            displayName = "New Drive",
+            accountIdentifier = "me@example.com",
+            priority = 0,
+            isAuthenticated = true,
+        )
+        val uploaded = FileRecordEntity(
+            id = 1L,
+            contentUri = "content://media/1",
+            fileName = "backed_up.jpg",
+            mimeType = "image/jpeg",
+            category = MediaCategory.IMAGE,
+            sizeBytes = 100L,
+            sha256 = "sha-up",
+            dateAddedSeconds = 10L,
+            dateModifiedSeconds = 10L,
+            status = FileStatus.UPLOADED,
+            targetAccountId = 10L,
+            remoteId = "remote-1",
+        )
+        val localOnly = uploaded.copy(id = 2L, fileName = "local_only.jpg", sha256 = "sha-loc", status = FileStatus.LOCAL_ONLY, remoteId = null)
+        val pending = uploaded.copy(id = 3L, fileName = "pending.jpg", sha256 = "sha-pend", status = FileStatus.PENDING, remoteId = null)
+
+        val snapshot = SnapshotCodec.toSnapshot(
+            accounts = listOf(oldDrive),
+            files = listOf(uploaded, localOnly, pending),
+            routes = emptyList(),
+            onlyUploaded = true,
+        )
+        assertEquals(1, snapshot.files.size)
+        assertEquals("backed_up.jpg", snapshot.files[0].fileName)
+
+        // Filtering also guards older snapshots that included un-backed-up items
+        val mixed = SnapshotCodec.toSnapshot(listOf(oldDrive), listOf(uploaded, localOnly, pending), emptyList(), onlyUploaded = false)
+        assertEquals(3, mixed.files.size)
+        val filtered = SnapshotCodec.filterBackedUpEntries(mixed.files)
+        assertEquals(1, filtered.size)
+        assertEquals("backed_up.jpg", filtered[0].fileName)
+
+        val mappedId = SnapshotCodec.resolveLocalAccountId(
+            oldAccountId = 10L,
+            snapshotAccounts = snapshot.accounts,
+            localAccounts = listOf(newDrive),
+        )
+        assertEquals(99L, mappedId)
+    }
 }

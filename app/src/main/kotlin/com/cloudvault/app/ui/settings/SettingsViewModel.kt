@@ -1,7 +1,11 @@
 package com.cloudvault.app.ui.settings
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import com.cloudvault.app.data.backup.MetadataSnapshotManager
 import com.cloudvault.app.data.local.dao.FolderRouteDao
 import com.cloudvault.app.data.local.entity.FolderRouteEntity
@@ -34,6 +38,7 @@ data class SettingsUiState(
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val appPreferences: AppPreferences,
     private val folderRouteDao: FolderRouteDao,
     private val folderRouteResolver: FolderRouteResolver,
@@ -228,6 +233,54 @@ class SettingsViewModel @Inject constructor(
                 onSuccess = { ref -> "Encrypted DB snapshot uploaded ($ref)" },
                 onFailure = { err -> "Snapshot export failed: ${err.message}" },
             )
+        }
+    }
+
+    fun saveSnapshotToUri(destinationUri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val file = metadataSnapshotManager.exportEncryptedSnapshotFile().getOrThrow()
+                context.contentResolver.openOutputStream(destinationUri)?.use { out ->
+                    file.inputStream().use { inp -> inp.copyTo(out) }
+                } ?: throw IllegalStateException("Cannot open destination file")
+            }.onSuccess {
+                message.value = "Encrypted backup file saved! Keep it safe alongside your Recovery Key."
+            }.onFailure { err ->
+                message.value = "Could not save backup file: ${err.message}"
+            }
+        }
+    }
+
+    fun restoreFromSnapshotUri(sourceUri: Uri) {
+        viewModelScope.launch {
+            val tempFile = File.createTempFile("cv_restore_", ".enc.json", context.cacheDir)
+            try {
+                context.contentResolver.openInputStream(sourceUri)?.use { inp ->
+                    tempFile.outputStream().use { out -> inp.copyTo(out) }
+                } ?: throw IllegalStateException("Cannot read selected backup file")
+
+                val res = metadataSnapshotManager.restoreFromEncryptedFile(tempFile, onlyUploaded = true)
+                message.value = res.fold(
+                    onSuccess = { summary ->
+                        buildString {
+                            append("Restored ${summary.restoredCount} backed-up file(s) to Gallery!")
+                            if (summary.skippedUnbackedCount > 0) {
+                                append(" Skipped ${summary.skippedUnbackedCount} un-uploaded file(s).")
+                            }
+                            if (summary.skippedDuplicateCount > 0) {
+                                append(" Skipped ${summary.skippedDuplicateCount} already in Gallery.")
+                            }
+                        }
+                    },
+                    onFailure = { err ->
+                        "Restore failed (make sure you entered the right Recovery Key first): ${err.message}"
+                    },
+                )
+            } catch (err: Throwable) {
+                message.value = "Restore failed: ${err.message}"
+            } finally {
+                tempFile.delete()
+            }
         }
     }
 
