@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.cloudvault.app.ui.dashboard.DashboardScreen
 import com.cloudvault.app.ui.gallery.GalleryScreen
@@ -34,11 +35,11 @@ fun CloudVaultAppScaffold(
 
     Scaffold(
         modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         bottomBar = {
             NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 2.dp,
+                containerColor = Color(0xD6121510),
+                tonalElevation = 0.dp,
             ) {
                 AppDestination.entries.forEach { destination ->
                     val selected = destination == currentDestination
@@ -56,8 +57,8 @@ fun CloudVaultAppScaffold(
                             selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             selectedTextColor = MaterialTheme.colorScheme.primary,
                             indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedIconColor = Color(0xCCF5F3EC),
+                            unselectedTextColor = Color(0xCCF5F3EC),
                         ),
                     )
                 }
@@ -73,7 +74,7 @@ fun CloudVaultAppScaffold(
             ) {
                 PrimaryTabRow(
                     selectedTabIndex = dashboardTab,
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = Color(0x88141712),
                 ) {
                     Tab(
                         selected = dashboardTab == 0,

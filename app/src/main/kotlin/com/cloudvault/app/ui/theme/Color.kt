@@ -2,36 +2,37 @@ package com.cloudvault.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Editorial Earthy Palette matching the approved CloudVault web companion:
-// Obsidian + Warm Crisp White + Forest Moss Sage + Warm Amber + Waterfall Mist
-val primaryDark = Color(0xFFA9D482)
-val onPrimaryDark = Color(0xFF101A08)
-val primaryContainerDark = Color(0xFF222D18)
-val onPrimaryContainerDark = Color(0xFFDDF3C7)
+// Editorial Earthy Glass Palette over the full-bleed cavern-waterfall backdrop:
+// Warm Moss Sage + Sunlit Amber + Waterfall Mist + Translucent Obsidian Glass Cards
+val primaryDark = Color(0xFFB7E38E)
+val onPrimaryDark = Color(0xFF0E1807)
+val primaryContainerDark = Color(0xD423331A)
+val onPrimaryContainerDark = Color(0xFFE3F7CF)
 
-val secondaryDark = Color(0xFFE5B95C)
+val secondaryDark = Color(0xFFEFCA72)
 val onSecondaryDark = Color(0xFF1F1503)
-val secondaryContainerDark = Color(0xFF2E2514)
-val onSecondaryContainerDark = Color(0xFFFBE4B2)
+val secondaryContainerDark = Color(0xD4332814)
+val onSecondaryContainerDark = Color(0xFFFDE8B8)
 
-val tertiaryDark = Color(0xFFB7D5DC)
+val tertiaryDark = Color(0xFFC2E1E8)
 val onTertiaryDark = Color(0xFF09171B)
-val tertiaryContainerDark = Color(0xFF192A2F)
-val onTertiaryContainerDark = Color(0xFFDCEEF2)
+val tertiaryContainerDark = Color(0xD41B3036)
+val onTertiaryContainerDark = Color(0xFFE0F2F7)
 
-val backgroundDark = Color(0xFF0D0C09)
-val onBackgroundDark = Color(0xFFF5F3EC)
-val surfaceDark = Color(0xFF15130F)
-val onSurfaceDark = Color(0xFFF5F3EC)
-val surfaceVariantDark = Color(0xFF211E17)
-val onSurfaceVariantDark = Color(0xFFB6B0A0)
-val surfaceContainerLowestDark = Color(0xFF0A0906)
-val surfaceContainerLowDark = Color(0xFF13110D)
-val surfaceContainerDark = Color(0xFF181611)
-val surfaceContainerHighDark = Color(0xFF1F1C16)
-val surfaceContainerHighestDark = Color(0xFF28241C)
-val outlineDark = Color(0xFF4A4539)
-val outlineVariantDark = Color(0xFF2D2921)
+// Deep mossy-forest base + translucent warm glass card surfaces so the backdrop glows through
+val backgroundDark = Color(0xFF131A12)
+val onBackgroundDark = Color(0xFFF8F6EF)
+val surfaceDark = Color(0xC2171A14)
+val onSurfaceDark = Color(0xFFF8F6EF)
+val surfaceVariantDark = Color(0xBD242920)
+val onSurfaceVariantDark = Color(0xFFD0CBB9)
+val surfaceContainerLowestDark = Color(0xD90E110C)
+val surfaceContainerLowDark = Color(0xBF151812)
+val surfaceContainerDark = Color(0xCC1B1F17)
+val surfaceContainerHighDark = Color(0xD421261C)
+val surfaceContainerHighestDark = Color(0xDB292F23)
+val outlineDark = Color(0xFF6B735F)
+val outlineVariantDark = Color(0x66FFFFFF)
 
 // Light fallback palette derived from the same warm stone + forest sage hues
 val primaryLight = Color(0xFF3E6A22)
