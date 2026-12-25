@@ -53,6 +53,7 @@ import com.cloudvault.app.domain.model.RoutingStrategy
 import com.cloudvault.app.domain.upload.UploadScheduleMode
 import com.cloudvault.app.domain.upload.UploadSchedulePolicy
 import com.cloudvault.app.ui.accounts.AccountsDialog
+import com.cloudvault.app.ui.accounts.SetupGuidesDialog
 import com.cloudvault.app.ui.accounts.TelegramSetupDialog
 import com.cloudvault.app.util.PermissionHelper
 
@@ -79,6 +80,7 @@ fun SettingsScreen(
     var newFolderInput by remember { mutableStateOf("") }
     var showTelegramDialog by remember { mutableStateOf(false) }
     var showAccountsDialog by remember { mutableStateOf(false) }
+    var showSetupGuides by remember { mutableStateOf(false) }
 
     if (showAccountsDialog) {
         AccountsDialog(
@@ -92,6 +94,10 @@ fun SettingsScreen(
 
     if (showTelegramDialog) {
         TelegramSetupDialog(onDismiss = { showTelegramDialog = false })
+    }
+
+    if (showSetupGuides) {
+        SetupGuidesDialog(onDismiss = { showSetupGuides = false })
     }
 
     if (showImportKeyConfirm) {
@@ -149,6 +155,40 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
             )
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "How to Connect Telegram & Google Drive",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        text = "Follow easy numbered steps with direct links to set up Telegram, Google Drive, or Login Key.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { showSetupGuides = true }) {
+                            Text("Show Easy Steps")
+                        }
+                        OutlinedButton(onClick = { showTelegramDialog = true }) {
+                            Text("Connect Telegram")
+                        }
+                        OutlinedButton(onClick = { showAccountsDialog = true }) {
+                            Text("Manage Accounts")
+                        }
+                    }
+                }
+            }
         }
         state.statusMessage?.let { msg ->
             item {

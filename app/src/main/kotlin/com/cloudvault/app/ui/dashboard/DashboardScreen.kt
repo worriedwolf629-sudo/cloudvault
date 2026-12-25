@@ -56,6 +56,7 @@ import com.cloudvault.app.ui.accounts.AccountStatusBadge
 import com.cloudvault.app.ui.accounts.AccountsDialog
 import com.cloudvault.app.ui.accounts.GoogleDriveGuideCard
 import com.cloudvault.app.ui.accounts.GoogleRefreshKeyGuideCard
+import com.cloudvault.app.ui.accounts.SetupGuidesDialog
 import com.cloudvault.app.ui.accounts.TelegramGuideCard
 import com.cloudvault.app.ui.accounts.TelegramSetupDialog
 
@@ -79,6 +80,7 @@ fun DashboardScreen(
     val context = LocalContext.current
     var showTelegramDialog by remember { mutableStateOf(false) }
     var showAccountsDialog by remember { mutableStateOf(false) }
+    var showSetupGuides by remember { mutableStateOf(false) }
     var consentRecords by remember { mutableStateOf<List<FileRecordEntity>>(emptyList()) }
 
     val deleteConsentLauncher = rememberLauncherForActivityResult(
@@ -114,6 +116,10 @@ fun DashboardScreen(
         TelegramSetupDialog(onDismiss = { showTelegramDialog = false })
     }
 
+    if (showSetupGuides) {
+        SetupGuidesDialog(onDismiss = { showSetupGuides = false })
+    }
+
     FreeUpSpaceDialogHost(
         state = freeUpState,
         onConfirmDelete = { plan -> viewModel.confirmVerifiedDelete(plan) },
@@ -132,12 +138,17 @@ fun DashboardScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Storage Dashboard",
+                    text = "Dashboard",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Button(onClick = { showAccountsDialog = true }) {
-                    Text("Accounts")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showSetupGuides = true }) {
+                        Text("Setup Guide")
+                    }
+                    Button(onClick = { showAccountsDialog = true }) {
+                        Text("Accounts")
+                    }
                 }
             }
         }
