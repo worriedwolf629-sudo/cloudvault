@@ -86,6 +86,115 @@ class MediaStoreDeleteHelper @Inject constructor(
         return MediaStoreDeleteOutcome.Completed(deletedFiles + deletedContent)
     }
 
+    /**
+     * Deletes a single user-selected photo, video, audio, or document from phone storage.
+     * - If [removeRecordIfDeleted] is true (un-uploaded items), removes its DB row instead of marking localDeleted.
+     * - Falls back cleanly from MediaStore.createDeleteRequest to contentResolver.delete / File.delete for non-media URIs.
+     */
+    suspend fun requestDeleteSingleFromGallery(
+        record: FileRecordEntity,
+        keepCloudRecord: Boolean,
+    ): MediaStoreDeleteOutcome {
+        val uri = runCatching { Uri.parse(record.contentUri) }.getOrNull()
+        val isContentUri = uri?.scheme == ContentResolver.SCHEME_CONTENT
+
+        if (!isContentUri) {
+            val path = record.localPath ?: uri?.path
+            if (path != null) {
+                val f = File(path)
+                val gone = !f.exists() || f.delete()
+                if (gone) {
+                    finalizeRecordAfterDelete(record, keepCloudRecord)
+                    return MediaStoreDeleteOutcome.Completed(1)
+                }
+            }
+            return MediaStoreDeleteOutcome.Completed(0)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && uri != null) {
+            val intentResult = runCatching {
+                MediaStore.createDeleteRequest(context.contentResolver, listOf(uri))
+            }.getOrNull()
+            if (intentResult != null) {
+                return MediaStoreDeleteOutcome.NeedsUserConsent(
+                    pendingIntent = intentResult,
+                    recordsPendingDeletion = listOf(record),
+                )
+            }
+        }
+
+        // Fallback for non-media content:// URIs or API < 30 or when All Files Access allows direct delete
+        val deletedByPath = record.localPath?.let { path ->
+            val f = File(path)
+            if (f.exists() && f.delete()) true else false
+        } ?: false
+        if (deletedByPath) {
+            finalizeRecordAfterDelete(record, keepCloudRecord)
+            return MediaStoreDeleteOutcome.Completed(1)
+        }
+        if (uri != null) {
+            try {
+                val rows = context.contentResolver.delete(uri, null, null)
+                if (rows > 0) {
+                    finalizeRecordAfterDelete(record, keepCloudRecord)
+                    return MediaStoreDeleteOutcome.Completed(1)
+                }
+            } catch (sec: SecurityException) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && sec is RecoverableSecurityException) {
+                    return MediaStoreDeleteOutcome.NeedsUserConsent(
+                        pendingIntent = sec.userAction.actionIntent,
+                        recordsPendingDeletion = listOf(record),
+                    )
+                }
+            } catch (_: Throwable) {
+                // ignore
+            }
+        }
+        return MediaStoreDeleteOutcome.Completed(0)
+    }
+
+    suspend fun confirmSingleGalleryDeletion(
+        record: FileRecordEntity,
+        keepCloudRecord: Boolean,
+    ): Boolean {
+        val uri = runCatching { Uri.parse(record.contentUri) }.getOrNull()
+        val stillExists = runCatching {
+            if (uri == null) {
+                false
+            } else if (uri.scheme == ContentResolver.SCHEME_FILE) {
+                uri.path?.let(::File)?.exists() == true
+            } else {
+                context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)
+                    ?.use { it.count > 0 } ?: false
+            }
+        }.getOrDefault(false)
+
+        if (!stillExists) {
+            finalizeRecordAfterDelete(record, keepCloudRecord)
+            return true
+        }
+        val deleted = record.localPath?.let { path ->
+            val f = File(path)
+            f.exists() && f.delete()
+        } == true || (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && uri != null &&
+            runCatching { context.contentResolver.delete(uri, null, null) }.getOrDefault(0) > 0)
+        if (deleted) {
+            finalizeRecordAfterDelete(record, keepCloudRecord)
+        }
+        return deleted
+    }
+
+    private suspend fun finalizeRecordAfterDelete(
+        record: FileRecordEntity,
+        keepCloudRecord: Boolean,
+    ) {
+        if (keepCloudRecord) {
+            fileRecordDao.markLocalDeleted(record.id)
+        } else {
+            fileRecordDao.deleteById(record.id)
+        }
+    }
+
     suspend fun confirmUserConsentedDeletion(records: List<FileRecordEntity>): Int {
         var marked = 0
         for (record in records) {

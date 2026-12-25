@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.CircularProgressIndicator
@@ -97,6 +98,7 @@ fun MediaViewerDialog(
     onSelectRecord: (FileRecordEntity) -> Unit,
     onDismiss: () -> Unit,
     onChooseDestination: (FileRecordEntity) -> Unit = {},
+    onDeleteRecord: (FileRecordEntity) -> Unit = {},
     onCroppedImageSaved: (sourceRecord: FileRecordEntity, croppedUri: Uri) -> Unit = { _, _ -> },
 ) {
     if (state is ViewerState.Closed) return
@@ -256,6 +258,16 @@ fun MediaViewerDialog(
                                 text = if (activeRecord.status == FileStatus.PENDING || activeRecord.status == FileStatus.FAILED) " Queued" else " Upload",
                                 color = Color.White,
                                 style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+
+                    if (!activeRecord.localDeleted) {
+                        IconButton(onClick = { onDeleteRecord(activeRecord) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete from phone",
+                                tint = Color(0xFFFF8A80),
                             )
                         }
                     }

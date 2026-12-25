@@ -1,5 +1,6 @@
 package com.cloudvault.app.ui.gallery
 
+import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -17,6 +18,8 @@ import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.data.local.entity.SyncQueueEntity
 import com.cloudvault.app.data.media.MediaPlaybackResolver
+import com.cloudvault.app.data.media.MediaStoreDeleteHelper
+import com.cloudvault.app.data.media.MediaStoreDeleteOutcome
 import com.cloudvault.app.data.media.MediaStoreObserverManager
 import com.cloudvault.app.data.media.ResolvedMediaSource
 import com.cloudvault.app.data.media.ThumbnailCacheManager
@@ -55,6 +58,11 @@ data class GalleryDateGroup(
     val items: List<FileRecordEntity>,
 )
 
+data class PendingSingleDelete(
+    val record: FileRecordEntity,
+    val pendingIntent: PendingIntent,
+)
+
 data class GalleryUiState(
     val visualGroups: List<GalleryDateGroup> = emptyList(),
     val visualItems: List<FileRecordEntity> = emptyList(),
@@ -78,6 +86,7 @@ class GalleryViewModel @Inject constructor(
     private val mediaPlaybackResolver: MediaPlaybackResolver,
     private val audioPlayerController: AudioPlayerController,
     private val mediaStoreObserverManager: MediaStoreObserverManager,
+    private val mediaStoreDeleteHelper: MediaStoreDeleteHelper,
     private val appPreferences: AppPreferences,
 ) : ViewModel() {
 
@@ -86,6 +95,9 @@ class GalleryViewModel @Inject constructor(
 
     private val _fileActionMessage = MutableStateFlow<String?>(null)
     val fileActionMessage: StateFlow<String?> = _fileActionMessage.asStateFlow()
+
+    private val _pendingDeleteConsent = MutableStateFlow<PendingSingleDelete?>(null)
+    val pendingDeleteConsent: StateFlow<PendingSingleDelete?> = _pendingDeleteConsent.asStateFlow()
 
     val uiState: StateFlow<GalleryUiState> = combine(
         fileRecordDao.observeByCategories(
@@ -248,6 +260,65 @@ class GalleryViewModel @Inject constructor(
 
     fun clearFileMessage() {
         _fileActionMessage.value = null
+    }
+
+    fun requestDeleteFromPhone(record: FileRecordEntity) {
+        viewModelScope.launch {
+            val keepCloudRecord = record.status == FileStatus.UPLOADED
+            when (
+                val outcome = mediaStoreDeleteHelper.requestDeleteSingleFromGallery(
+                    record = record,
+                    keepCloudRecord = keepCloudRecord,
+                )
+            ) {
+                is MediaStoreDeleteOutcome.NeedsUserConsent -> {
+                    _pendingDeleteConsent.value = PendingSingleDelete(
+                        record = record,
+                        pendingIntent = outcome.pendingIntent,
+                    )
+                }
+                is MediaStoreDeleteOutcome.Completed -> {
+                    if (outcome.deletedCount > 0) {
+                        onDeletedFromPhoneSuccess(record, keepCloudRecord)
+                    } else {
+                        _fileActionMessage.value = "Could not delete ${record.fileName} from phone storage."
+                    }
+                }
+            }
+        }
+    }
+
+    fun onSingleDeleteConsentResult(record: FileRecordEntity, approved: Boolean) {
+        _pendingDeleteConsent.value = null
+        if (!approved) {
+            _fileActionMessage.value = "Delete cancelled."
+            return
+        }
+        viewModelScope.launch {
+            val keepCloudRecord = record.status == FileStatus.UPLOADED
+            val ok = mediaStoreDeleteHelper.confirmSingleGalleryDeletion(record, keepCloudRecord)
+            if (ok) {
+                onDeletedFromPhoneSuccess(record, keepCloudRecord)
+            } else {
+                _fileActionMessage.value = "Could not confirm deletion of ${record.fileName}."
+            }
+        }
+    }
+
+    private suspend fun onDeletedFromPhoneSuccess(record: FileRecordEntity, keepCloudRecord: Boolean) {
+        if (!keepCloudRecord) {
+            syncQueueDao.deleteByAssetId(record.id)
+            runCatching { thumbnailCacheManager.getCachedThumbnailFile(record)?.delete() }
+        }
+        val currentOpen = (_viewerState.value as? ViewerState.Open)?.record?.id
+        if (currentOpen == record.id) {
+            _viewerState.value = ViewerState.Closed
+        }
+        _fileActionMessage.value = if (keepCloudRecord) {
+            "Removed ${record.fileName} from phone — cloud backup stays safe in Gallery!"
+        } else {
+            "Deleted ${record.fileName} from phone storage."
+        }
     }
 
     fun queueFileForDestination(record: FileRecordEntity, backendType: BackendType?) {

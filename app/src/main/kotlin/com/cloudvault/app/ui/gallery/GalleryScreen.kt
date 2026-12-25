@@ -1,8 +1,13 @@
 package com.cloudvault.app.ui.gallery
 
+import android.app.Activity
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -38,6 +43,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
@@ -91,6 +97,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -124,6 +131,7 @@ fun GalleryScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val viewerState by viewModel.viewerState.collectAsStateWithLifecycle()
     val fileMessage by viewModel.fileActionMessage.collectAsStateWithLifecycle()
+    val pendingDeleteConsent by viewModel.pendingDeleteConsent.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -131,6 +139,29 @@ fun GalleryScreen(
     var hasMediaPerm by remember { mutableStateOf(PermissionHelper.hasMediaPermissions(context)) }
     var hasAllFiles by remember { mutableStateOf(PermissionHelper.hasAllFilesAccess()) }
     var uploadTargetRecord by remember { mutableStateOf<FileRecordEntity?>(null) }
+    var deleteConfirmRecord by remember { mutableStateOf<FileRecordEntity?>(null) }
+    var activeDeleteConsentRecord by remember { mutableStateOf<FileRecordEntity?>(null) }
+
+    val singleDeleteLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val record = activeDeleteConsentRecord
+        activeDeleteConsentRecord = null
+        if (record != null) {
+            viewModel.onSingleDeleteConsentResult(
+                record = record,
+                approved = result.resultCode == Activity.RESULT_OK,
+            )
+        }
+    }
+
+    LaunchedEffect(pendingDeleteConsent) {
+        val pending = pendingDeleteConsent ?: return@LaunchedEffect
+        activeDeleteConsentRecord = pending.record
+        singleDeleteLauncher.launch(
+            IntentSenderRequest.Builder(pending.pendingIntent.intentSender).build(),
+        )
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -171,8 +202,41 @@ fun GalleryScreen(
         onSelectRecord = viewModel::openMediaItem,
         onDismiss = viewModel::closeViewer,
         onChooseDestination = { record -> uploadTargetRecord = record },
+        onDeleteRecord = { record -> deleteConfirmRecord = record },
         onCroppedImageSaved = viewModel::saveCroppedImage,
     )
+
+    deleteConfirmRecord?.let { target ->
+        val isBackedUp = target.status == FileStatus.UPLOADED
+        AlertDialog(
+            onDismissRequest = { deleteConfirmRecord = null },
+            title = { Text(if (isBackedUp) "Remove from phone storage?" else "Delete from phone storage?") },
+            text = {
+                Text(
+                    if (isBackedUp) {
+                        "\"${target.fileName}\" will be removed from your phone to save space. Your encrypted backup stays safe in Gallery."
+                    } else {
+                        "\"${target.fileName}\" has NOT been backed up yet. Deleting it will permanently remove it from your phone."
+                    },
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.requestDeleteFromPhone(target)
+                        deleteConfirmRecord = null
+                    },
+                ) {
+                    Text(if (isBackedUp) "Remove Local" else "Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteConfirmRecord = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 
     uploadTargetRecord?.let { target ->
         UploadDestinationDialog(
@@ -352,6 +416,7 @@ fun GalleryScreen(
                 playback = state.audioPlayback,
                 onPlayTrack = viewModel::playAudioTrack,
                 onUploadTrack = { track -> uploadTargetRecord = track },
+                onDeleteTrack = { track -> deleteConfirmRecord = track },
                 onTogglePlayPause = viewModel::toggleAudioPlayPause,
                 onSeek = viewModel::seekAudio,
                 onSkipNext = viewModel::skipNextAudio,
@@ -363,6 +428,7 @@ fun GalleryScreen(
                 sourceBadgeFor = viewModel::sourceBadgeFor,
                 onOpenRecord = viewModel::openAnyRecord,
                 onUploadRecord = { record -> uploadTargetRecord = record },
+                onDeleteRecord = { record -> deleteConfirmRecord = record },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -450,6 +516,16 @@ private fun PhotoVideoGrid(
     var trackHeightPx by remember { mutableFloatStateOf(0f) }
     var isDraggingBar by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
+    var showFastScroller by remember { mutableStateOf(false) }
+
+    LaunchedEffect(gridState.isScrollInProgress, isDraggingBar) {
+        if (gridState.isScrollInProgress || isDraggingBar) {
+            showFastScroller = true
+        } else if (showFastScroller) {
+            delay(1_500L)
+            showFastScroller = false
+        }
+    }
 
     val scrollFraction by remember(maxIndex) {
         derivedStateOf {
@@ -548,7 +624,7 @@ private fun PhotoVideoGrid(
                 state = gridState,
                 columns = GridCells.Adaptive(minSize = 110.dp),
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 24.dp),
+                contentPadding = PaddingValues(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -653,76 +729,82 @@ private fun PhotoVideoGrid(
             }
         }
 
-            // Right-side fast-scrollbar thumb with tap/drag jump & floating date/month pill
+            // Right-side fast-scrollbar thumb — only appears while scrolling/dragging, then fades away
             if (totalGridItems > 20) {
                 val thumbHeightDp = 48.dp
                 val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
                 val usableTrackPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
                 val thumbOffsetY = (activeFraction * usableTrackPx).roundToInt()
 
-                Box(
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showFastScroller,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .width(34.dp)
-                        .padding(vertical = 8.dp)
-                        .onSizeChanged { trackHeightPx = it.height.toFloat() }
-                        .pointerInput(totalGridItems, usableTrackPx) {
-                            detectTapGestures { offset ->
-                                val f = ((offset.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
-                                dragFraction = f
-                                val target = (f * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
-                                coroutineScope.launch { gridState.scrollToItem(target) }
-                            }
-                        }
-                        .pointerInput(totalGridItems, usableTrackPx) {
-                            detectVerticalDragGestures(
-                                onDragStart = { offset ->
-                                    isDraggingBar = true
+                        .fillMaxHeight(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(34.dp)
+                            .padding(vertical = 8.dp)
+                            .onSizeChanged { trackHeightPx = it.height.toFloat() }
+                            .pointerInput(totalGridItems, usableTrackPx) {
+                                detectTapGestures { offset ->
                                     val f = ((offset.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
                                     dragFraction = f
                                     val target = (f * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
                                     coroutineScope.launch { gridState.scrollToItem(target) }
-                                },
-                                onDragEnd = { isDraggingBar = false },
-                                onDragCancel = { isDraggingBar = false },
-                                onVerticalDrag = { change, _ ->
-                                    change.consume()
-                                    val f = ((change.position.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
-                                    dragFraction = f
-                                    val target = (f * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
-                                    coroutineScope.launch { gridState.scrollToItem(target) }
-                                },
-                            )
-                        },
-                ) {
-                    // Subtle vertical rail line
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(end = 10.dp)
-                            .fillMaxHeight()
-                            .width(3.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(Color.White.copy(alpha = 0.20f)),
-                    )
-                    // Draggable thumb handle
-                    Surface(
-                        color = if (isDraggingBar) MaterialTheme.colorScheme.primary else Color(0xE6DCE5D4),
-                        shape = RoundedCornerShape(18.dp),
-                        shadowElevation = 6.dp,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset { IntOffset(x = 0, y = thumbOffsetY) }
-                            .size(width = 24.dp, height = thumbHeightDp),
+                                }
+                            }
+                            .pointerInput(totalGridItems, usableTrackPx) {
+                                detectVerticalDragGestures(
+                                    onDragStart = { offset ->
+                                        isDraggingBar = true
+                                        val f = ((offset.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
+                                        dragFraction = f
+                                        val target = (f * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
+                                        coroutineScope.launch { gridState.scrollToItem(target) }
+                                    },
+                                    onDragEnd = { isDraggingBar = false },
+                                    onDragCancel = { isDraggingBar = false },
+                                    onVerticalDrag = { change, _ ->
+                                        change.consume()
+                                        val f = ((change.position.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
+                                        dragFraction = f
+                                        val target = (f * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
+                                        coroutineScope.launch { gridState.scrollToItem(target) }
+                                    },
+                                )
+                            },
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.UnfoldMore,
-                                contentDescription = "Fast scroll",
-                                tint = Color(0xFF141812),
-                                modifier = Modifier.size(16.dp),
-                            )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 10.dp)
+                                .fillMaxHeight()
+                                .width(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color.White.copy(alpha = 0.22f)),
+                        )
+                        Surface(
+                            color = if (isDraggingBar) MaterialTheme.colorScheme.primary else Color(0xE6DCE5D4),
+                            shape = RoundedCornerShape(18.dp),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset { IntOffset(x = 0, y = thumbOffsetY) }
+                                .size(width = 24.dp, height = thumbHeightDp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.UnfoldMore,
+                                    contentDescription = "Fast scroll",
+                                    tint = Color(0xFF141812),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -758,6 +840,7 @@ private fun DocumentsAndFilesTab(
     sourceBadgeFor: (FileRecordEntity) -> String,
     onOpenRecord: (FileRecordEntity) -> Unit,
     onUploadRecord: (FileRecordEntity) -> Unit,
+    onDeleteRecord: (FileRecordEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -902,6 +985,15 @@ private fun DocumentsAndFilesTab(
                                 status = item.status,
                                 onClick = { onUploadRecord(item) },
                             )
+                            if (!item.localDeleted) {
+                                IconButton(onClick = { onDeleteRecord(item) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Delete from phone",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -951,6 +1043,7 @@ private fun AudioLibraryTab(
     playback: AudioPlaybackState,
     onPlayTrack: (Int) -> Unit,
     onUploadTrack: (FileRecordEntity) -> Unit,
+    onDeleteTrack: (FileRecordEntity) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
     onSkipNext: () -> Unit,
@@ -1021,6 +1114,15 @@ private fun AudioLibraryTab(
                                 status = track.status,
                                 onClick = { onUploadTrack(track) },
                             )
+                            if (!track.localDeleted) {
+                                IconButton(onClick = { onDeleteTrack(track) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Delete from phone",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

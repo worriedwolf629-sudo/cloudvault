@@ -219,6 +219,7 @@ private class CapTestFileDao(initial: List<FileRecordEntity>) : FileRecordDao {
     override suspend fun removeFromQueue(id: Long, updatedAt: Long) {}
     override suspend fun clearAllQueuedToLocalOnly(updatedAt: Long) {}
     override suspend fun markLocalDeleted(id: Long, updatedAt: Long) {}
+    override suspend fun deleteById(id: Long) {}
     override fun observeTotalUploadedBytes() = rows.map { 0L }
     override suspend fun getUploadedBytesForAccount(accountId: Long) = 0L
 }

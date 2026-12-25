@@ -139,6 +139,9 @@ interface FileRecordDao {
     @Query("UPDATE file_records SET localDeleted = 1, updatedAtMillis = :updatedAt WHERE id = :id")
     suspend fun markLocalDeleted(id: Long, updatedAt: Long = System.currentTimeMillis())
 
+    @Query("DELETE FROM file_records WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
     @Query("SELECT COALESCE(SUM(sizeBytes), 0) FROM file_records WHERE status = 'UPLOADED'")
     fun observeTotalUploadedBytes(): Flow<Long>
 
