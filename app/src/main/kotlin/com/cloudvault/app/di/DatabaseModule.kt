@@ -2,12 +2,14 @@ package com.cloudvault.app.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.cloudvault.app.data.local.CloudVaultDatabase
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.dao.FileRecordDao
 import com.cloudvault.app.data.local.dao.FolderRouteDao
+import com.cloudvault.app.data.local.dao.ScreenshotIndexDao
 import com.cloudvault.app.data.local.dao.SyncQueueDao
 import dagger.Module
 import dagger.Provides
@@ -89,6 +91,72 @@ object DatabaseModule {
         }
     }
 
+    fun createScreenshotFtsAndTriggers(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE VIRTUAL TABLE IF NOT EXISTS `screenshot_fts` USING fts4(
+                `assetId`,
+                `ocrText`,
+                `userNote`,
+                `fileName`,
+                `category`,
+                notindexed=`assetId`
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TRIGGER IF NOT EXISTS `trg_screenshot_ai` AFTER INSERT ON `screenshot_index` BEGIN
+                INSERT INTO `screenshot_fts`(`assetId`, `ocrText`, `userNote`, `fileName`, `category`)
+                SELECT NEW.`assetId`, NEW.`ocrText`, NEW.`userNote`, COALESCE(f.`fileName`, ''), NEW.`category`
+                FROM `file_records` f WHERE f.`id` = NEW.`assetId`;
+            END
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TRIGGER IF NOT EXISTS `trg_screenshot_au` AFTER UPDATE OF `ocrText`, `userNote`, `category` ON `screenshot_index` BEGIN
+                DELETE FROM `screenshot_fts` WHERE `assetId` = OLD.`assetId`;
+                INSERT INTO `screenshot_fts`(`assetId`, `ocrText`, `userNote`, `fileName`, `category`)
+                SELECT NEW.`assetId`, NEW.`ocrText`, NEW.`userNote`, COALESCE(f.`fileName`, ''), NEW.`category`
+                FROM `file_records` f WHERE f.`id` = NEW.`assetId`;
+            END
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TRIGGER IF NOT EXISTS `trg_screenshot_ad` AFTER DELETE ON `screenshot_index` BEGIN
+                DELETE FROM `screenshot_fts` WHERE `assetId` = OLD.`assetId`;
+            END
+            """.trimIndent(),
+        )
+    }
+
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `screenshot_index` (
+                    `assetId` INTEGER NOT NULL,
+                    `category` TEXT NOT NULL DEFAULT 'other',
+                    `manualOverride` INTEGER NOT NULL DEFAULT 0,
+                    `ocrText` TEXT NOT NULL DEFAULT '',
+                    `userNote` TEXT NOT NULL DEFAULT '',
+                    `ocrStatus` TEXT NOT NULL DEFAULT 'PENDING',
+                    `capturedAtMillis` INTEGER NOT NULL,
+                    `indexedAtMillis` INTEGER,
+                    PRIMARY KEY(`assetId`),
+                    FOREIGN KEY(`assetId`) REFERENCES `file_records`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_screenshot_index_category` ON `screenshot_index` (`category`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_screenshot_index_capturedAtMillis` ON `screenshot_index` (`capturedAtMillis`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_screenshot_index_ocrStatus` ON `screenshot_index` (`ocrStatus`)")
+            createScreenshotFtsAndTriggers(db)
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): CloudVaultDatabase {
@@ -97,8 +165,21 @@ object DatabaseModule {
             CloudVaultDatabase::class.java,
             "cloudvault.db",
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addCallback(
+                object : RoomDatabase.Callback() {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        super.onCreate(db)
+                        createScreenshotFtsAndTriggers(db)
+                    }
+                },
+            )
             .build()
+    }
+
+    @Provides
+    fun provideScreenshotIndexDao(database: CloudVaultDatabase): ScreenshotIndexDao {
+        return database.screenshotIndexDao()
     }
 
     @Provides

@@ -171,6 +171,9 @@ interface FileRecordDao {
     @Query("SELECT * FROM file_records WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<Long>): List<FileRecordEntity>
 
+    @Query("SELECT * FROM file_records WHERE category = 'IMAGE'")
+    suspend fun getAllImages(): List<FileRecordEntity>
+
     @Query(
         """
         SELECT

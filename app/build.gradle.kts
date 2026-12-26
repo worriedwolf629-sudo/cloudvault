@@ -122,6 +122,7 @@ dependencies {
   implementation(libs.coil.video)
   implementation(libs.telephoto.zoomable.coil3)
   implementation(libs.android.image.cropper)
+  implementation(libs.mlkit.text.recognition)
 
   // Serialization, HTTP & Storage Backends
   implementation(libs.kotlinx.serialization.json)

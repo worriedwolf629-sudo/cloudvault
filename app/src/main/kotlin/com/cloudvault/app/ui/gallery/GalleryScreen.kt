@@ -481,6 +481,7 @@ fun GalleryScreen(
                 onLoadMoreAlbumItems = viewModel::loadNextAlbumPage,
                 onOpenRecord = viewModel::openAnyRecord,
                 onUploadRecord = { record -> uploadTargetRecord = record },
+                onQueueRecordToTelegram = { record -> viewModel.queueFileForDestination(record, BackendType.TELEGRAM) },
                 onDeleteRecord = { record -> deleteConfirmRecord = record },
                 onOpenClassificationSettings = onNavigateToSettings,
                 modifier = Modifier.weight(1f),

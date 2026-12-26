@@ -116,12 +116,23 @@ internal fun AlbumsTab(
     onLoadMoreAlbumItems: () -> Unit,
     onOpenRecord: (FileRecordEntity) -> Unit,
     onUploadRecord: (FileRecordEntity) -> Unit,
+    onQueueRecordToTelegram: (FileRecordEntity) -> Unit,
     onDeleteRecord: (FileRecordEntity) -> Unit,
     onOpenClassificationSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val activeAlbum = detailState.activeAlbum
     if (activeAlbum != null) {
+        if (activeAlbum.isScreenshots) {
+            ScreenshotOrganizerView(
+                onBackToAlbums = onCloseAlbum,
+                onArchiveOldScreenshots = { onArchiveOldScreenshots(activeAlbum) },
+                onQueueRecordToTelegram = onQueueRecordToTelegram,
+                onDeleteRecord = onDeleteRecord,
+                modifier = modifier,
+            )
+            return
+        }
         AlbumDetailView(
             album = activeAlbum,
             state = detailState,

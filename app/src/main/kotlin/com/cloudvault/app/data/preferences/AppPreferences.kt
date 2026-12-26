@@ -46,6 +46,7 @@ data class UserSettings(
     val audioCacheMaxMb: Int = 200,
     val intelligentClassificationMode: String = "OFF",
     val autoSyncFoldersOnly: Boolean = true,
+    val customGeminiApiKeyEncrypted: String = "",
 )
 
 @Singleton
@@ -84,6 +85,7 @@ class AppPreferences @Inject constructor(
         val AUDIO_CACHE_MAX_MB = intPreferencesKey("audio_cache_max_mb")
         val INTELLIGENT_CLASSIFICATION_MODE = stringPreferencesKey("intelligent_classification_mode")
         val AUTO_SYNC_FOLDERS_ONLY = booleanPreferencesKey("auto_sync_folders_only")
+        val CUSTOM_GEMINI_API_KEY_ENC = stringPreferencesKey("custom_gemini_api_key_enc")
     }
 
     val settings: Flow<UserSettings> = dataStore.data.map { prefs ->
@@ -129,6 +131,7 @@ class AppPreferences @Inject constructor(
             audioCacheMaxMb = (prefs[Keys.AUDIO_CACHE_MAX_MB] ?: 200).coerceIn(50, 1000),
             intelligentClassificationMode = prefs[Keys.INTELLIGENT_CLASSIFICATION_MODE] ?: "OFF",
             autoSyncFoldersOnly = prefs[Keys.AUTO_SYNC_FOLDERS_ONLY] ?: true,
+            customGeminiApiKeyEncrypted = prefs[Keys.CUSTOM_GEMINI_API_KEY_ENC] ?: "",
         )
     }
 
@@ -235,6 +238,10 @@ class AppPreferences @Inject constructor(
 
     suspend fun setAutoSyncFoldersOnly(enabled: Boolean) {
         dataStore.edit { it[Keys.AUTO_SYNC_FOLDERS_ONLY] = enabled }
+    }
+
+    suspend fun setCustomGeminiApiKeyEncrypted(encryptedKey: String) {
+        dataStore.edit { it[Keys.CUSTOM_GEMINI_API_KEY_ENC] = encryptedKey }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
