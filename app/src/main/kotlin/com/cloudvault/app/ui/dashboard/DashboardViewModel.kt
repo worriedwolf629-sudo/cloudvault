@@ -57,6 +57,8 @@ data class DashboardUiState(
     val uploadedCount: Int = 0,
     val pendingCount: Int = 0,
     val pendingBytes: Long = 0L,
+    val localOnlyCount: Int = 0,
+    val localOnlyBytes: Long = 0L,
     val failedCount: Int = 0,
     val failedBytes: Long = 0L,
     val isPaused: Boolean = false,
@@ -203,8 +205,11 @@ class DashboardViewModel @Inject constructor(
         endHour: Int,
     ): DashboardUiState {
         val uploaded = files.filter { it.status == FileStatus.UPLOADED }
+        val localOnlyItems = files.filter { it.status == FileStatus.LOCAL_ONLY }
         val pendingItems = files.filter { it.status == FileStatus.PENDING || it.status == FileStatus.UPLOADING }
         val failedItems = files.filter { it.status == FileStatus.FAILED }
+        val localOnlyCount = localOnlyItems.size
+        val localOnlyBytes = localOnlyItems.sumOf { it.sizeBytes.coerceAtLeast(0L) }
         val pending = pendingItems.size
         val pendingBytes = pendingItems.sumOf { (it.sizeBytes - it.bytesUploaded).coerceAtLeast(0L) }
         val failed = failedItems.size
@@ -259,6 +264,8 @@ class DashboardViewModel @Inject constructor(
             uploadedCount = uploaded.size,
             pendingCount = pending,
             pendingBytes = pendingBytes,
+            localOnlyCount = localOnlyCount,
+            localOnlyBytes = localOnlyBytes,
             failedCount = failed,
             failedBytes = failedBytes,
             isPaused = isPaused,

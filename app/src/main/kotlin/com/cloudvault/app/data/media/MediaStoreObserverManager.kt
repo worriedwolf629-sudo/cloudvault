@@ -81,7 +81,7 @@ class MediaStoreObserverManager @Inject constructor(
 
         WorkManager.getInstance(context).enqueueUniqueWork(
             MediaScanWorker.CONTENT_TRIGGER_WORK_NAME,
-            ExistingWorkPolicy.REPLACE,
+            ExistingWorkPolicy.KEEP,
             request,
         )
     }
@@ -90,7 +90,7 @@ class MediaStoreObserverManager @Inject constructor(
         val request = OneTimeWorkRequestBuilder<MediaScanWorker>().build()
         WorkManager.getInstance(context).enqueueUniqueWork(
             MediaScanWorker.IMMEDIATE_WORK_NAME,
-            ExistingWorkPolicy.REPLACE,
+            ExistingWorkPolicy.KEEP,
             request,
         )
     }

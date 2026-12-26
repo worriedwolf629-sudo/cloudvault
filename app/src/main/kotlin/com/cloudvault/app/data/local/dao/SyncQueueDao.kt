@@ -24,8 +24,14 @@ interface SyncQueueDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: SyncQueueEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entries: List<SyncQueueEntity>)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(entry: SyncQueueEntity): Long
+
+    @Query("DELETE FROM sync_queue WHERE assetId IN (:assetIds)")
+    suspend fun deleteByAssetIds(assetIds: List<Long>)
 
     @Query(
         "UPDATE sync_queue SET retryCount = :retryCount, nextRetryAt = :nextRetryAt, lastError = :lastError, targetProvider = :targetProvider WHERE assetId = :assetId",

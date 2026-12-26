@@ -439,6 +439,13 @@ private class TestSyncQueueDao : SyncQueueDao {
         rows.value = rows.value.filterNot { it.assetId == entry.assetId } + saved
         return saved.id
     }
+    override suspend fun upsertAll(entries: List<SyncQueueEntity>) {
+        entries.forEach { upsert(it) }
+    }
+    override suspend fun deleteByAssetIds(assetIds: List<Long>) {
+        val idSet = assetIds.toSet()
+        rows.value = rows.value.filterNot { it.assetId in idSet }
+    }
     override suspend fun insertIgnore(entry: SyncQueueEntity): Long {
         if (rows.value.any { it.assetId == entry.assetId }) return -1L
         val saved = entry.copy(id = seq.getAndIncrement())

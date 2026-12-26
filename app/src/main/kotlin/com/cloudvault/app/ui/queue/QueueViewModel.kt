@@ -105,6 +105,7 @@ class QueueViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
+            statusMsg.value = "Queueing ${eligible.size} file(s)..."
             val accounts = backendAccountDao.getAll()
             val matchedAccount = backendType?.let { type ->
                 accounts.firstOrNull { it.backendType == type && it.isEnabled && it.isAuthenticated }
@@ -124,16 +125,17 @@ class QueueViewModel @Inject constructor(
                     primaryProvider = primaryProviderDb,
                 )
             }
-            eligible.forEach { rec ->
-                syncQueueDao.upsert(
-                    SyncQueueEntity(
-                        assetId = rec.id,
-                        targetProvider = providerLabel,
-                        retryCount = 0,
-                        nextRetryAt = 0L,
-                        priority = 0,
-                    ),
+            val queueEntries = eligible.map { rec ->
+                SyncQueueEntity(
+                    assetId = rec.id,
+                    targetProvider = providerLabel,
+                    retryCount = 0,
+                    nextRetryAt = 0L,
+                    priority = 0,
                 )
+            }
+            queueEntries.chunked(500).forEach { chunk ->
+                syncQueueDao.upsertAll(chunk)
             }
             uploadScheduler.enqueueUploads(ignorePause = false)
             val destLabel = when (backendType) {
@@ -153,10 +155,11 @@ class QueueViewModel @Inject constructor(
         val removable = selectedRecords.filter { it.status == FileStatus.PENDING || it.status == FileStatus.FAILED }
         if (removable.isEmpty()) return
         viewModelScope.launch {
+            statusMsg.value = "Removing ${removable.size} file(s) from queue..."
             removable.map { it.id }.chunked(500).forEach { chunk ->
                 fileRecordDao.bulkRemoveFromQueue(chunk)
+                syncQueueDao.deleteByAssetIds(chunk)
             }
-            removable.forEach { syncQueueDao.deleteByAssetId(it.id) }
             statusMsg.value = "Removed ${removable.size} file(s) from queue (kept safely on phone)."
         }
     }
