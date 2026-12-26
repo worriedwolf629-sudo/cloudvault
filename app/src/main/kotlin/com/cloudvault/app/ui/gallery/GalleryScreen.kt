@@ -140,16 +140,17 @@ fun GalleryScreen(
     var hasAllFiles by remember { mutableStateOf(PermissionHelper.hasAllFilesAccess()) }
     var uploadTargetRecord by remember { mutableStateOf<FileRecordEntity?>(null) }
     var deleteConfirmRecord by remember { mutableStateOf<FileRecordEntity?>(null) }
-    var activeDeleteConsentRecord by remember { mutableStateOf<FileRecordEntity?>(null) }
+    var activeDeleteConsent by remember { mutableStateOf<PendingSingleDelete?>(null) }
 
     val singleDeleteLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
-        val record = activeDeleteConsentRecord
-        activeDeleteConsentRecord = null
-        if (record != null) {
+        val pending = activeDeleteConsent
+        activeDeleteConsent = null
+        if (pending != null) {
             viewModel.onSingleDeleteConsentResult(
-                record = record,
+                record = pending.record,
+                keepCloudRecord = pending.keepCloudRecord,
                 approved = result.resultCode == Activity.RESULT_OK,
             )
         }
@@ -157,7 +158,7 @@ fun GalleryScreen(
 
     LaunchedEffect(pendingDeleteConsent) {
         val pending = pendingDeleteConsent ?: return@LaunchedEffect
-        activeDeleteConsentRecord = pending.record
+        activeDeleteConsent = pending
         singleDeleteLauncher.launch(
             IntentSenderRequest.Builder(pending.pendingIntent.intentSender).build(),
         )
@@ -207,30 +208,74 @@ fun GalleryScreen(
     )
 
     deleteConfirmRecord?.let { target ->
-        val isBackedUp = target.status == FileStatus.UPLOADED
+        val isBackedUp = target.status == FileStatus.UPLOADED && !target.remoteId.isNullOrBlank()
         AlertDialog(
             onDismissRequest = { deleteConfirmRecord = null },
-            title = { Text(if (isBackedUp) "Remove from phone storage?" else "Delete from phone storage?") },
-            text = {
+            title = {
                 Text(
-                    if (isBackedUp) {
-                        "\"${target.fileName}\" will be removed from your phone to save space. Your encrypted backup stays safe in Gallery."
-                    } else {
-                        "\"${target.fileName}\" has NOT been backed up yet. Deleting it will permanently remove it from your phone."
+                    when {
+                        isBackedUp && target.localDeleted -> "Delete from Cloud?"
+                        isBackedUp -> "Choose Delete Option"
+                        else -> "Delete from Phone?"
                     },
                 )
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.requestDeleteFromPhone(target)
-                        deleteConfirmRecord = null
-                    },
-                ) {
-                    Text(if (isBackedUp) "Remove Local" else "Delete")
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = when {
+                            isBackedUp && target.localDeleted -> "\"${target.fileName}\" is stored only in your cloud backup. Delete it permanently from the cloud?"
+                            isBackedUp -> "Where should \"${target.fileName}\" be deleted from?"
+                            else -> "\"${target.fileName}\" is NOT backed up yet. Deleting it removes it permanently from your phone."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (isBackedUp && !target.localDeleted) {
+                        Button(
+                            onClick = {
+                                viewModel.requestDeleteFromPhoneOnly(target)
+                                deleteConfirmRecord = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Delete from Phone Only (Keep in Cloud)")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.requestDeleteFromBothCloudAndPhone(target)
+                                deleteConfirmRecord = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Delete from Both (Cloud + Phone)",
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    } else if (isBackedUp) {
+                        Button(
+                            onClick = {
+                                viewModel.requestDeleteFromBothCloudAndPhone(target)
+                                deleteConfirmRecord = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Delete from Cloud")
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                viewModel.requestDeleteFromPhoneOnly(target)
+                                deleteConfirmRecord = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Delete from Phone")
+                        }
+                    }
                 }
             },
-            dismissButton = {
+            confirmButton = {
                 TextButton(onClick = { deleteConfirmRecord = null }) {
                     Text("Cancel")
                 }
@@ -985,11 +1030,11 @@ private fun DocumentsAndFilesTab(
                                 status = item.status,
                                 onClick = { onUploadRecord(item) },
                             )
-                            if (!item.localDeleted) {
+                            if (!item.localDeleted || (item.status == FileStatus.UPLOADED && !item.remoteId.isNullOrBlank())) {
                                 IconButton(onClick = { onDeleteRecord(item) }) {
                                     Icon(
                                         imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Delete from phone",
+                                        contentDescription = "Delete options",
                                         tint = MaterialTheme.colorScheme.error,
                                     )
                                 }
@@ -1114,11 +1159,11 @@ private fun AudioLibraryTab(
                                 status = track.status,
                                 onClick = { onUploadTrack(track) },
                             )
-                            if (!track.localDeleted) {
+                            if (!track.localDeleted || (track.status == FileStatus.UPLOADED && !track.remoteId.isNullOrBlank())) {
                                 IconButton(onClick = { onDeleteTrack(track) }) {
                                     Icon(
                                         imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Delete from phone",
+                                        contentDescription = "Delete options",
                                         tint = MaterialTheme.colorScheme.error,
                                     )
                                 }

@@ -262,11 +262,13 @@ fun MediaViewerDialog(
                         }
                     }
 
-                    if (!activeRecord.localDeleted) {
+                    val canDelete = !activeRecord.localDeleted ||
+                        (activeRecord.status == FileStatus.UPLOADED && !activeRecord.remoteId.isNullOrBlank())
+                    if (canDelete) {
                         IconButton(onClick = { onDeleteRecord(activeRecord) }) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Delete from phone",
+                                contentDescription = "Delete options",
                                 tint = Color(0xFFFF8A80),
                             )
                         }

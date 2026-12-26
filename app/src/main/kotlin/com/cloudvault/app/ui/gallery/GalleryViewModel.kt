@@ -61,6 +61,7 @@ data class GalleryDateGroup(
 data class PendingSingleDelete(
     val record: FileRecordEntity,
     val pendingIntent: PendingIntent,
+    val keepCloudRecord: Boolean,
 )
 
 data class GalleryUiState(
@@ -262,50 +263,114 @@ class GalleryViewModel @Inject constructor(
         _fileActionMessage.value = null
     }
 
-    fun requestDeleteFromPhone(record: FileRecordEntity) {
+    fun requestDeleteFromPhoneOnly(record: FileRecordEntity) {
         viewModelScope.launch {
-            val keepCloudRecord = record.status == FileStatus.UPLOADED
-            when (
-                val outcome = mediaStoreDeleteHelper.requestDeleteSingleFromGallery(
+            val keepCloudRecord = record.status == FileStatus.UPLOADED && !record.remoteId.isNullOrBlank()
+            startLocalDelete(record = record, keepCloudRecord = keepCloudRecord)
+        }
+    }
+
+    fun requestDeleteFromBothCloudAndPhone(record: FileRecordEntity) {
+        viewModelScope.launch {
+            val remoteId = record.remoteId
+            val accountId = record.targetAccountId
+            if (record.status == FileStatus.UPLOADED && !remoteId.isNullOrBlank()) {
+                val account = accountId?.let { backendAccountDao.getById(it) }
+                val backend = account?.let { backendRegistry.getOrNull(it.backendType) }
+                if (account == null || backend == null) {
+                    _fileActionMessage.value = "Reconnect the cloud account for ${record.fileName} before deleting from cloud."
+                    return@launch
+                }
+                _fileActionMessage.value = "Deleting ${record.fileName} from cloud..."
+                val cloudRes = backend.delete(account, remoteId, record.remoteMetadata)
+                if (cloudRes.isFailure) {
+                    _fileActionMessage.value = "Cloud delete failed (${cloudRes.exceptionOrNull()?.message}). Local copy was kept safe."
+                    return@launch
+                }
+                val usedDelta = (record.remoteSizeBytes ?: record.sizeBytes).coerceAtLeast(0L)
+                runCatching {
+                    val updatedApp = (account.appUsedBytes - usedDelta).coerceAtLeast(0L)
+                    val updatedUsed = (account.usedBytes - usedDelta).coerceAtLeast(0L)
+                    backendAccountDao.update(account.copy(appUsedBytes = updatedApp, usedBytes = updatedUsed))
+                }
+            }
+
+            if (record.localDeleted) {
+                fileRecordDao.deleteById(record.id)
+                onDeletedFromPhoneSuccess(record, keepCloudRecord = false, deletedBoth = true)
+            } else {
+                startLocalDelete(record = record, keepCloudRecord = false, deletedBoth = record.status == FileStatus.UPLOADED)
+            }
+        }
+    }
+
+    private suspend fun startLocalDelete(
+        record: FileRecordEntity,
+        keepCloudRecord: Boolean,
+        deletedBoth: Boolean = false,
+    ) {
+        when (
+            val outcome = mediaStoreDeleteHelper.requestDeleteSingleFromGallery(
+                record = record,
+                keepCloudRecord = keepCloudRecord,
+            )
+        ) {
+            is MediaStoreDeleteOutcome.NeedsUserConsent -> {
+                _pendingDeleteConsent.value = PendingSingleDelete(
                     record = record,
+                    pendingIntent = outcome.pendingIntent,
                     keepCloudRecord = keepCloudRecord,
                 )
-            ) {
-                is MediaStoreDeleteOutcome.NeedsUserConsent -> {
-                    _pendingDeleteConsent.value = PendingSingleDelete(
-                        record = record,
-                        pendingIntent = outcome.pendingIntent,
-                    )
-                }
-                is MediaStoreDeleteOutcome.Completed -> {
-                    if (outcome.deletedCount > 0) {
-                        onDeletedFromPhoneSuccess(record, keepCloudRecord)
+            }
+            is MediaStoreDeleteOutcome.Completed -> {
+                if (outcome.deletedCount > 0) {
+                    onDeletedFromPhoneSuccess(record, keepCloudRecord, deletedBoth = deletedBoth)
+                } else {
+                    _fileActionMessage.value = if (deletedBoth) {
+                        fileRecordDao.deleteById(record.id)
+                        onDeletedFromPhoneSuccess(record, keepCloudRecord = false, deletedBoth = true)
+                        "Deleted ${record.fileName} from cloud (phone file was already missing or locked)."
                     } else {
-                        _fileActionMessage.value = "Could not delete ${record.fileName} from phone storage."
+                        "Could not delete ${record.fileName} from phone storage."
                     }
                 }
             }
         }
     }
 
-    fun onSingleDeleteConsentResult(record: FileRecordEntity, approved: Boolean) {
+    fun onSingleDeleteConsentResult(
+        record: FileRecordEntity,
+        keepCloudRecord: Boolean,
+        approved: Boolean,
+    ) {
         _pendingDeleteConsent.value = null
         if (!approved) {
-            _fileActionMessage.value = "Delete cancelled."
+            _fileActionMessage.value = if (!keepCloudRecord && record.status == FileStatus.UPLOADED) {
+                "Cloud copy deleted. Phone delete was cancelled."
+            } else {
+                "Delete cancelled."
+            }
             return
         }
         viewModelScope.launch {
-            val keepCloudRecord = record.status == FileStatus.UPLOADED
             val ok = mediaStoreDeleteHelper.confirmSingleGalleryDeletion(record, keepCloudRecord)
             if (ok) {
-                onDeletedFromPhoneSuccess(record, keepCloudRecord)
+                onDeletedFromPhoneSuccess(
+                    record = record,
+                    keepCloudRecord = keepCloudRecord,
+                    deletedBoth = !keepCloudRecord && record.status == FileStatus.UPLOADED,
+                )
             } else {
                 _fileActionMessage.value = "Could not confirm deletion of ${record.fileName}."
             }
         }
     }
 
-    private suspend fun onDeletedFromPhoneSuccess(record: FileRecordEntity, keepCloudRecord: Boolean) {
+    private suspend fun onDeletedFromPhoneSuccess(
+        record: FileRecordEntity,
+        keepCloudRecord: Boolean,
+        deletedBoth: Boolean = false,
+    ) {
         if (!keepCloudRecord) {
             syncQueueDao.deleteByAssetId(record.id)
             runCatching { thumbnailCacheManager.getCachedThumbnailFile(record)?.delete() }
@@ -314,10 +379,11 @@ class GalleryViewModel @Inject constructor(
         if (currentOpen == record.id) {
             _viewerState.value = ViewerState.Closed
         }
-        _fileActionMessage.value = if (keepCloudRecord) {
-            "Removed ${record.fileName} from phone — cloud backup stays safe in Gallery!"
-        } else {
-            "Deleted ${record.fileName} from phone storage."
+        _fileActionMessage.value = when {
+            deletedBoth && record.localDeleted -> "Deleted ${record.fileName} from cloud."
+            deletedBoth -> "Deleted ${record.fileName} from both cloud and phone."
+            keepCloudRecord -> "Deleted ${record.fileName} from phone — still safe in the cloud!"
+            else -> "Deleted ${record.fileName} from phone storage."
         }
     }
 
