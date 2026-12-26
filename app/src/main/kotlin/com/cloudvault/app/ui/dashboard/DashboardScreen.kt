@@ -117,7 +117,11 @@ fun DashboardScreen(
     }
 
     if (showSetupGuides) {
-        SetupGuidesDialog(onDismiss = { showSetupGuides = false })
+        SetupGuidesDialog(
+            onDismiss = { showSetupGuides = false },
+            onOpenTelegramConnect = { showTelegramDialog = true },
+            onOpenAccounts = { showAccountsDialog = true },
+        )
     }
 
     FreeUpSpaceDialogHost(
