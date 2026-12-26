@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,6 +101,8 @@ class GalleryViewModel @Inject constructor(
     private val _pendingDeleteConsent = MutableStateFlow<PendingSingleDelete?>(null)
     val pendingDeleteConsent: StateFlow<PendingSingleDelete?> = _pendingDeleteConsent.asStateFlow()
 
+    val audioPlayback: StateFlow<AudioPlaybackState> = audioPlayerController.state
+
     val uiState: StateFlow<GalleryUiState> = combine(
         fileRecordDao.observeByCategories(
             listOf(
@@ -111,8 +114,7 @@ class GalleryViewModel @Inject constructor(
         ),
         backendAccountDao.observeAll(),
         appPreferences.settings,
-        audioPlayerController.state,
-    ) { items, accounts, settings, playback ->
+    ) { items, accounts, settings ->
         val visuals = items.filter { it.category == MediaCategory.IMAGE || it.category == MediaCategory.VIDEO }
         val audio = items.filter { it.category == MediaCategory.AUDIO }
         val docs = items.filter { it.category == MediaCategory.DOCUMENT }
@@ -125,13 +127,14 @@ class GalleryViewModel @Inject constructor(
             allFiles = items,
             accountsById = accounts.associateBy { it.id },
             timelineGrouping = settings.timelineGrouping,
-            audioPlayback = playback,
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = GalleryUiState(),
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = GalleryUiState(),
+        )
 
     fun sourceBadgeFor(record: FileRecordEntity): String {
         val acc = record.targetAccountId?.let { uiState.value.accountsById[it] }

@@ -84,7 +84,8 @@ class ThumbnailCacheManager @Inject constructor(
                 bitmap.compress(format, 78, out)
             }
             bitmap.recycle()
-            fileRecordDao.update(record.copy(thumbnailPath = target.absolutePath))
+            // Do NOT call fileRecordDao.update(...) here — rewriting a row inside a 15k-row table
+            // triggers Room to re-emit the entire gallery Flow. getCachedThumbnailFile finds ${sha256}.webp directly.
             target
         }.getOrNull()
     }

@@ -106,6 +106,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.FileStatus
@@ -129,6 +131,7 @@ fun GalleryScreen(
     viewModel: GalleryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val audioPlayback by viewModel.audioPlayback.collectAsStateWithLifecycle()
     val viewerState by viewModel.viewerState.collectAsStateWithLifecycle()
     val fileMessage by viewModel.fileActionMessage.collectAsStateWithLifecycle()
     val pendingDeleteConsent by viewModel.pendingDeleteConsent.collectAsStateWithLifecycle()
@@ -458,7 +461,7 @@ fun GalleryScreen(
             )
             1 -> AudioLibraryTab(
                 tracks = state.audioItems,
-                playback = state.audioPlayback,
+                playback = audioPlayback,
                 onPlayTrack = viewModel::playAudioTrack,
                 onUploadTrack = { track -> uploadTargetRecord = track },
                 onDeleteTrack = { track -> deleteConfirmRecord = track },
@@ -687,10 +690,17 @@ private fun PhotoVideoGrid(
                     )
                 }
                 items(group.items, key = { it.id }) { item ->
-                    LaunchedEffect(item.id) {
-                        viewModel.prefetchThumbnail(item)
+                    val context = LocalContext.current
+                    val thumbModel: Any = item.thumbnailPath ?: item.contentUri
+                    val imageRequest = remember(item.id, thumbModel, item.sha256) {
+                        ImageRequest.Builder(context)
+                            .data(thumbModel)
+                            .size(320)
+                            .memoryCacheKey("thumb_${item.sha256}")
+                            .diskCacheKey("thumb_${item.sha256}")
+                            .crossfade(false)
+                            .build()
                     }
-                    val thumbModel: Any = viewModel.cachedThumbnailFor(item) ?: item.contentUri
                     Box(
                         modifier = Modifier
                             .aspectRatio(1f)
@@ -699,7 +709,7 @@ private fun PhotoVideoGrid(
                             .clickable { viewModel.openMediaItem(item) },
                     ) {
                         AsyncImage(
-                            model = thumbModel,
+                            model = imageRequest,
                             contentDescription = item.fileName,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
