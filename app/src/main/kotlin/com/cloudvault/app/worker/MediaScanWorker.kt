@@ -34,16 +34,23 @@ class MediaScanWorker @AssistedInject constructor(
                 return Result.success()
             }
 
-            val autoQueue = appPreferences.settings.first().autoQueueNewFiles
+            val settings = appPreferences.settings.first()
+            val forceFullScan = inputData.getBoolean(KEY_FORCE_FULL_SCAN, false)
+            val sinceSeconds = if (forceFullScan) 0L else settings.lastMediaScanSeconds
+            val scanStartSeconds = System.currentTimeMillis() / 1000L
+
             val discovered = querySource.queryAllMedia()
             val summary = mediaIndexer.indexDiscoveredItems(
                 items = discovered,
                 openStream = { item -> querySource.openInputStream(item) },
                 extractMetadata = { item -> exifMetadataExtractor.extract(item) },
                 syncQueueDao = syncQueueDao,
-                autoQueueNewFiles = autoQueue,
+                autoQueueNewFiles = settings.autoQueueNewFiles,
+                sinceModifiedSeconds = sinceSeconds,
+                autoSyncFoldersOnly = settings.autoSyncFoldersOnly,
             )
-            if (autoQueue && summary.insertedCount > 0) {
+            appPreferences.setLastMediaScanSeconds(scanStartSeconds)
+            if (settings.autoQueueNewFiles && summary.insertedCount > 0) {
                 uploadScheduler.enqueueUploads()
             }
             Result.success()
@@ -57,5 +64,6 @@ class MediaScanWorker @AssistedInject constructor(
         const val PERIODIC_WORK_NAME = "cloudvault_periodic_media_scan"
         const val IMMEDIATE_WORK_NAME = "cloudvault_immediate_media_scan"
         const val CONTENT_TRIGGER_WORK_NAME = "cloudvault_content_uri_media_scan"
+        const val KEY_FORCE_FULL_SCAN = "force_full_scan"
     }
 }

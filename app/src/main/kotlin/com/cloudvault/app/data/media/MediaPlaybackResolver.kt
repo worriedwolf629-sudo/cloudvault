@@ -4,10 +4,14 @@ import android.content.Context
 import android.net.Uri
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.data.preferences.AppPreferences
 import com.cloudvault.app.data.security.PayloadCryptoEngine
 import com.cloudvault.app.data.security.PayloadKeyStore
 import com.cloudvault.app.domain.backend.BackendRegistry
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -28,9 +32,12 @@ class MediaPlaybackResolver @Inject constructor(
     backendAccountDao: BackendAccountDao,
     backendRegistry: BackendRegistry,
     payloadKeyStore: PayloadKeyStore,
+    private val appPreferences: AppPreferences,
 ) {
+    private val cacheRoot = File(context.cacheDir, "media_cache")
+
     private val core = MediaFileFetcher(
-        cacheRoot = File(context.cacheDir, "media_cache"),
+        cacheRoot = cacheRoot,
         backendAccountDao = backendAccountDao,
         backendRegistry = backendRegistry,
         isContentUriReadable = { uriString ->
@@ -50,8 +57,9 @@ class MediaPlaybackResolver @Inject constructor(
     suspend fun resolveForPlayback(
         record: FileRecordEntity,
         onDownloadProgress: suspend (bytesDone: Long, totalBytes: Long) -> Unit = { _, _ -> },
-    ): ResolvedMediaSource {
-        return when (val result = core.resolveFile(record, onDownloadProgress)) {
+    ): ResolvedMediaSource = withContext(Dispatchers.IO) {
+        val maxCacheMb = runCatching { appPreferences.settings.first().audioCacheMaxMb }.getOrDefault(200)
+        when (val result = core.resolveFile(record, onDownloadProgress, maxCacheBytes = maxCacheMb * 1024L * 1024L)) {
             is ResolvedFileResult.Error -> ResolvedMediaSource.Error(result.message)
             is ResolvedFileResult.Ready -> {
                 val uri = result.file?.let { Uri.fromFile(it) }
@@ -75,6 +83,7 @@ class MediaFileFetcher(
     suspend fun resolveFile(
         record: FileRecordEntity,
         onDownloadProgress: suspend (bytesDone: Long, totalBytes: Long) -> Unit = { _, _ -> },
+        maxCacheBytes: Long = DEFAULT_MAX_CACHE_BYTES,
     ): ResolvedFileResult {
         if (!record.localDeleted) {
             record.localPath?.let { path ->
@@ -92,6 +101,7 @@ class MediaFileFetcher(
         val safeName = record.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val cachedFile = File(cacheRoot, "${record.sha256.take(16)}_$safeName")
         if (cachedFile.exists() && cachedFile.length() == record.sizeBytes && record.sizeBytes > 0L) {
+            cachedFile.setLastModified(System.currentTimeMillis())
             return ResolvedFileResult.Ready(cachedFile, null, isFromCloudCache = true)
         }
 
@@ -126,12 +136,16 @@ class MediaFileFetcher(
                     runCatching {
                         engine.decryptFile(downloadedFile, cachedFile, record.encryptionMetadata!!)
                         downloadedFile.delete()
+                        cachedFile.setLastModified(System.currentTimeMillis())
+                        enforceCacheLruLimit(cacheRoot, maxCacheBytes, keepFile = cachedFile)
                         ResolvedFileResult.Ready(cachedFile, null, isFromCloudCache = true)
                     }.getOrElse { err ->
                         downloadedFile.delete()
                         ResolvedFileResult.Error("Decryption failed: ${err.message}")
                     }
                 } else {
+                    downloadedFile.setLastModified(System.currentTimeMillis())
+                    enforceCacheLruLimit(cacheRoot, maxCacheBytes, keepFile = downloadedFile)
                     ResolvedFileResult.Ready(downloadedFile, null, isFromCloudCache = true)
                 }
             },
@@ -140,5 +154,25 @@ class MediaFileFetcher(
                 ResolvedFileResult.Error(err.message ?: "Failed to download from ${account.backendType}")
             },
         )
+    }
+
+    companion object {
+        const val DEFAULT_MAX_CACHE_BYTES = 200L * 1024L * 1024L
+
+        fun enforceCacheLruLimit(cacheDir: File, maxBytes: Long, keepFile: File? = null) {
+            if (maxBytes <= 0L || !cacheDir.exists()) return
+            val files = cacheDir.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") } ?: return
+            var totalBytes = files.sumOf { it.length() }
+            if (totalBytes <= maxBytes) return
+            val oldestFirst = files.sortedBy { it.lastModified() }
+            for (file in oldestFirst) {
+                if (totalBytes <= maxBytes) break
+                if (keepFile != null && file.canonicalPath == keepFile.canonicalPath) continue
+                val size = file.length()
+                if (file.delete()) {
+                    totalBytes -= size
+                }
+            }
+        }
     }
 }

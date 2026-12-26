@@ -12,6 +12,13 @@ import com.cloudvault.app.domain.model.MediaCategory
         Index(value = ["sha256"]),
         Index(value = ["contentUri"], unique = true),
         Index(value = ["status"]),
+        Index(value = ["category"]),
+        Index(value = ["bucketName"]),
+        Index(value = ["mimeType"]),
+        Index(value = ["dateAddedSeconds"]),
+        Index(value = ["dateModifiedSeconds"]),
+        Index(value = ["sizeBytes"]),
+        Index(value = ["category", "dateAddedSeconds"]),
     ],
 )
 data class FileRecordEntity(

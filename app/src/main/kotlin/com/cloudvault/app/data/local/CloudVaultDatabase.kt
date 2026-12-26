@@ -19,7 +19,7 @@ import com.cloudvault.app.data.local.entity.SyncQueueEntity
         FolderRouteEntity::class,
         SyncQueueEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)

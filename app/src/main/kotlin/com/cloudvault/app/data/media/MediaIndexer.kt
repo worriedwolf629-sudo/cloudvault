@@ -33,10 +33,15 @@ class MediaIndexer @Inject constructor(
         extractMetadata: (DiscoveredMediaItem) -> ExtractedMediaMetadata = { ExtractedMediaMetadata() },
         syncQueueDao: SyncQueueDao? = null,
         autoQueueNewFiles: Boolean = false,
+        sinceModifiedSeconds: Long = 0L,
+        autoSyncFoldersOnly: Boolean = true,
     ): MediaScanSummary {
         folderRouteDao.insertAllIgnore(folderRouteResolver.defaultRoutes())
         val routes = folderRouteDao.getAll()
         val accounts = backendAccountDao.getAll()
+        // Batch load existing URIs in one indexed query instead of N per-row lookups across 16k+ files
+        val existingUris = fileRecordDao.getAllContentUris().toHashSet()
+        val deltaCutoff = if (sinceModifiedSeconds > 0L) (sinceModifiedSeconds - 60L).coerceAtLeast(0L) else 0L
 
         var inserted = 0
         var duplicates = 0
@@ -44,6 +49,16 @@ class MediaIndexer @Inject constructor(
 
         for (item in items) {
             if (item.sizeBytes <= 0L) continue
+
+            // Fast incremental delta skip: files already older than last scan & already indexed
+            if (item.contentUri in existingUris) {
+                duplicates++
+                continue
+            }
+            if (deltaCutoff > 0L && item.dateModifiedSeconds in 1L..deltaCutoff && item.dateAddedSeconds in 1L..deltaCutoff) {
+                duplicates++
+                continue
+            }
 
             val matchedRoute = folderRouteResolver.resolveMatchingRoute(
                 routes = routes,
@@ -56,16 +71,12 @@ class MediaIndexer @Inject constructor(
                 continue
             }
 
-            if (fileRecordDao.findByContentUri(item.contentUri) != null) {
-                duplicates++
-                continue
-            }
-
             val sha256 = openStream(item)?.use { stream ->
                 Sha256Hasher.hash(stream)
             } ?: continue
 
             if (fileRecordDao.findBySha256(sha256) != null) {
+                existingUris.add(item.contentUri)
                 duplicates++
                 continue
             }
@@ -78,6 +89,9 @@ class MediaIndexer @Inject constructor(
                         it.backendType == preferredType && it.isEnabled && it.isAuthenticated
                     }?.id
                 }
+
+            val shouldAutoQueue = autoQueueNewFiles &&
+                (!autoSyncFoldersOnly || (matchedRoute != null && matchedRoute.isEnabled))
 
             val rowId = fileRecordDao.insertIgnore(
                 FileRecordEntity(
@@ -92,7 +106,7 @@ class MediaIndexer @Inject constructor(
                     sha256 = sha256,
                     dateAddedSeconds = item.dateAddedSeconds,
                     dateModifiedSeconds = item.dateModifiedSeconds,
-                    status = if (autoQueueNewFiles) FileStatus.PENDING else FileStatus.LOCAL_ONLY,
+                    status = if (shouldAutoQueue) FileStatus.PENDING else FileStatus.LOCAL_ONLY,
                     targetAccountId = preferredAccountId,
                     width = meta.width,
                     height = meta.height,
@@ -102,9 +116,10 @@ class MediaIndexer @Inject constructor(
                     exifLongitude = meta.exifLongitude,
                 ),
             )
+            existingUris.add(item.contentUri)
             if (rowId > 0L) {
                 inserted++
-                if (autoQueueNewFiles) {
+                if (shouldAutoQueue) {
                     syncQueueDao?.insertIgnore(
                         SyncQueueEntity(
                             assetId = rowId,

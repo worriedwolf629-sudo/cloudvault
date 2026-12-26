@@ -128,16 +128,20 @@ private enum class FileFilter(val label: String) {
 @Composable
 fun GalleryScreen(
     modifier: Modifier = Modifier,
+    onNavigateToSettings: () -> Unit = {},
     viewModel: GalleryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val albumsState by viewModel.albumsUiState.collectAsStateWithLifecycle()
+    val albumDetailState by viewModel.albumDetailState.collectAsStateWithLifecycle()
+    val pagedFilesState by viewModel.pagedFilesState.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val audioPlayback by viewModel.audioPlayback.collectAsStateWithLifecycle()
     val viewerState by viewModel.viewerState.collectAsStateWithLifecycle()
     val fileMessage by viewModel.fileActionMessage.collectAsStateWithLifecycle()
     val pendingDeleteConsent by viewModel.pendingDeleteConsent.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var hasMediaPerm by remember { mutableStateOf(PermissionHelper.hasMediaPermissions(context)) }
     var hasAllFiles by remember { mutableStateOf(PermissionHelper.hasAllFilesAccess()) }
@@ -405,22 +409,27 @@ fun GalleryScreen(
 
         PrimaryTabRow(
             selectedTabIndex = selectedTab,
-            containerColor = Color(0x88141712),
+            containerColor = Color(0xFF161B14),
         ) {
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Photos & Video") },
+                text = { Text("Photos", maxLines = 1) },
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Music (${state.audioItems.size})") },
+                text = { Text("Albums", maxLines = 1) },
             )
             Tab(
                 selected = selectedTab == 2,
                 onClick = { selectedTab = 2 },
-                text = { Text("Docs & Files (${state.allFiles.size})") },
+                text = { Text("Music", maxLines = 1) },
+            )
+            Tab(
+                selected = selectedTab == 3,
+                onClick = { selectedTab = 3 },
+                text = { Text("Files", maxLines = 1) },
             )
         }
 
@@ -459,21 +468,39 @@ fun GalleryScreen(
                 viewModel = viewModel,
                 modifier = Modifier.weight(1f),
             )
-            1 -> AudioLibraryTab(
+            1 -> AlbumsTab(
+                state = albumsState,
+                detailState = albumDetailState,
+                sourceBadgeFor = viewModel::sourceBadgeFor,
+                onAlbumSortChange = viewModel::setAlbumSortMode,
+                onFileSortChange = viewModel::setFilesSortMode,
+                onOpenAlbum = viewModel::openAlbum,
+                onCloseAlbum = viewModel::closeAlbum,
+                onScreenshotSubFilterChange = viewModel::setScreenshotSubFilter,
+                onArchiveOldScreenshots = viewModel::archiveOldScreenshotsToTelegram,
+                onLoadMoreAlbumItems = viewModel::loadNextAlbumPage,
+                onOpenRecord = viewModel::openAnyRecord,
+                onUploadRecord = { record -> uploadTargetRecord = record },
+                onDeleteRecord = { record -> deleteConfirmRecord = record },
+                onOpenClassificationSettings = onNavigateToSettings,
+                modifier = Modifier.weight(1f),
+            )
+            2 -> AudioLibraryTab(
                 tracks = state.audioItems,
                 playback = audioPlayback,
                 onPlayTrack = viewModel::playAudioTrack,
                 onUploadTrack = { track -> uploadTargetRecord = track },
                 onDeleteTrack = { track -> deleteConfirmRecord = track },
-                onTogglePlayPause = viewModel::toggleAudioPlayPause,
-                onSeek = viewModel::seekAudio,
-                onSkipNext = viewModel::skipNextAudio,
-                onSkipPrevious = viewModel::skipPreviousAudio,
                 modifier = Modifier.weight(1f),
             )
-            2 -> DocumentsAndFilesTab(
-                allFiles = state.allFiles,
+            3 -> PagedDocumentsAndFilesTab(
+                state = pagedFilesState,
+                searchQuery = searchQuery,
                 sourceBadgeFor = viewModel::sourceBadgeFor,
+                onSearchChange = viewModel::setFilesSearchQuery,
+                onFilterChange = viewModel::setFilesFilter,
+                onSortChange = viewModel::setFilesSortMode,
+                onLoadMore = viewModel::loadNextFilesPage,
                 onOpenRecord = viewModel::openAnyRecord,
                 onUploadRecord = { record -> uploadTargetRecord = record },
                 onDeleteRecord = { record -> deleteConfirmRecord = record },
@@ -609,7 +636,7 @@ private fun PhotoVideoGrid(
                 onClick = { onGroupingChange("DAY") },
                 label = { Text("By Day") },
                 colors = FilterChipDefaults.filterChipColors(
-                    containerColor = Color(0xB8141812),
+                    containerColor = Color(0xFF1F261C),
                     labelColor = Color(0xFFF8F6EF),
                 ),
             )
@@ -618,7 +645,7 @@ private fun PhotoVideoGrid(
                 onClick = { onGroupingChange("MONTH") },
                 label = { Text("By Month") },
                 colors = FilterChipDefaults.filterChipColors(
-                    containerColor = Color(0xB8141812),
+                    containerColor = Color(0xFF1F261C),
                     labelColor = Color(0xFFF8F6EF),
                 ),
             )
@@ -641,7 +668,7 @@ private fun PhotoVideoGrid(
                         },
                         label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = Color(0xB8141812),
+                            containerColor = Color(0xFF1F261C),
                             labelColor = Color(0xFFF8F6EF),
                         ),
                     )
@@ -1058,7 +1085,7 @@ private fun DocumentsAndFilesTab(
 }
 
 @Composable
-private fun UploadStatusActionButton(
+internal fun UploadStatusActionButton(
     status: FileStatus,
     onClick: () -> Unit,
 ) {
@@ -1099,10 +1126,6 @@ private fun AudioLibraryTab(
     onPlayTrack: (Int) -> Unit,
     onUploadTrack: (FileRecordEntity) -> Unit,
     onDeleteTrack: (FileRecordEntity) -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onSeek: (Long) -> Unit,
-    onSkipNext: () -> Unit,
-    onSkipPrevious: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -1137,7 +1160,7 @@ private fun AudioLibraryTab(
                         colors = if (isCurrent) {
                             CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                         } else {
-                            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            CardDefaults.cardColors(containerColor = Color(0xFF1A2018))
                         },
                     ) {
                         Row(
@@ -1150,6 +1173,7 @@ private fun AudioLibraryTab(
                                 Text(
                                     text = track.fileName,
                                     style = MaterialTheme.typography.titleSmall,
+                                    color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else Color(0xFFF6F4EC),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -1163,6 +1187,7 @@ private fun AudioLibraryTab(
                                 Text(
                                     text = "${Formatter.formatFileSize(context, track.sizeBytes)} • $statusText • ${track.bucketName ?: "Music"}",
                                     style = MaterialTheme.typography.bodySmall,
+                                    color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else Color(0xFFBDC3B5),
                                 )
                             }
                             UploadStatusActionButton(
@@ -1179,53 +1204,6 @@ private fun AudioLibraryTab(
                                 }
                             }
                         }
-                    }
-                }
-            }
-        }
-
-        playback.currentTrack?.let { current ->
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = current.fileName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val duration = playback.durationMs.coerceAtLeast(1L)
-                    Slider(
-                        value = playback.positionMs.toFloat().coerceIn(0f, duration.toFloat()),
-                        onValueChange = { onSeek(it.toLong()) },
-                        valueRange = 0f..duration.toFloat(),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(formatTime(playback.positionMs), style = MaterialTheme.typography.labelSmall)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onSkipPrevious) {
-                                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous")
-                            }
-                            IconButton(onClick = onTogglePlayPause) {
-                                Icon(
-                                    imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                                )
-                            }
-                            IconButton(onClick = onSkipNext) {
-                                Icon(Icons.Rounded.SkipNext, contentDescription = "Next")
-                            }
-                        }
-                        Text(formatTime(playback.durationMs), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

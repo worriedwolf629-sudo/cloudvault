@@ -7,7 +7,9 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import com.cloudvault.app.data.backup.MetadataSnapshotManager
+import com.cloudvault.app.data.local.dao.FileRecordDao
 import com.cloudvault.app.data.local.dao.FolderRouteDao
+import com.cloudvault.app.data.local.dao.SyncQueueDao
 import com.cloudvault.app.data.local.entity.FolderRouteEntity
 import com.cloudvault.app.data.media.MediaStoreObserverManager
 import com.cloudvault.app.data.preferences.AppPreferences
@@ -41,6 +43,8 @@ class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val appPreferences: AppPreferences,
     private val folderRouteDao: FolderRouteDao,
+    private val fileRecordDao: FileRecordDao,
+    private val syncQueueDao: SyncQueueDao,
     private val folderRouteResolver: FolderRouteResolver,
     private val mediaStoreObserverManager: MediaStoreObserverManager,
     private val uploadScheduler: UploadScheduler,
@@ -312,8 +316,46 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setAutoSyncFoldersOnly(enabled: Boolean) {
+        viewModelScope.launch {
+            appPreferences.setAutoSyncFoldersOnly(enabled)
+            message.value = if (enabled) {
+                "Auto-queue limited to enabled folders only (random ZIPs/docs won't clog your queue)."
+            } else {
+                "Auto-queue applies to all scanned folders when Auto-Queue is ON."
+            }
+        }
+    }
+
+    fun setAudioCacheMaxMb(mb: Int) {
+        viewModelScope.launch {
+            appPreferences.setAudioCacheMaxMb(mb)
+            message.value = "Media & audio LRU cache capped at $mb MB."
+        }
+    }
+
+    fun setIntelligentClassificationMode(mode: String) {
+        viewModelScope.launch {
+            appPreferences.setIntelligentClassificationMode(mode)
+            message.value = when (mode) {
+                "CHARGING_IDLE" -> "Intelligent classification set to Charging & Idle Only."
+                "SERVER_OFFLOADED" -> "Intelligent classification set to Server-Offloaded (0% phone battery)."
+                else -> "Intelligent classification turned OFF to save battery."
+            }
+        }
+    }
+
+    fun clearPendingQueue() {
+        viewModelScope.launch {
+            fileRecordDao.clearAllQueuedToLocalOnly()
+            syncQueueDao.clearAll()
+            uploadScheduler.cancelScheduledUploads()
+            message.value = "Cleared pending upload queue — all files stay safely on your phone."
+        }
+    }
+
     fun triggerMediaScan() {
-        mediaStoreObserverManager.triggerImmediateScan()
+        mediaStoreObserverManager.triggerImmediateScan(forceFullScan = true)
     }
 
     fun reopenWalkthrough() {

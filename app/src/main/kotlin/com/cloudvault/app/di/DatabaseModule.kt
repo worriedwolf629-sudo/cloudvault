@@ -77,6 +77,18 @@ object DatabaseModule {
         }
     }
 
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_file_records_category` ON `file_records` (`category`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_file_records_bucketName` ON `file_records` (`bucketName`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_file_records_mimeType` ON `file_records` (`mimeType`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_file_records_dateAddedSeconds` ON `file_records` (`dateAddedSeconds`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_file_records_dateModifiedSeconds` ON `file_records` (`dateModifiedSeconds`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_file_records_sizeBytes` ON `file_records` (`sizeBytes`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_file_records_category_dateAddedSeconds` ON `file_records` (`category`, `dateAddedSeconds`)")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): CloudVaultDatabase {
@@ -85,7 +97,7 @@ object DatabaseModule {
             CloudVaultDatabase::class.java,
             "cloudvault.db",
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
     }
 

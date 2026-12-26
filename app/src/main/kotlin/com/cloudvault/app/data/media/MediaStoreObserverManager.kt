@@ -12,6 +12,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import com.cloudvault.app.worker.MediaScanWorker
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
@@ -86,11 +87,13 @@ class MediaStoreObserverManager @Inject constructor(
         )
     }
 
-    fun triggerImmediateScan() {
-        val request = OneTimeWorkRequestBuilder<MediaScanWorker>().build()
+    fun triggerImmediateScan(forceFullScan: Boolean = false) {
+        val request = OneTimeWorkRequestBuilder<MediaScanWorker>()
+            .setInputData(workDataOf(MediaScanWorker.KEY_FORCE_FULL_SCAN to forceFullScan))
+            .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
             MediaScanWorker.IMMEDIATE_WORK_NAME,
-            ExistingWorkPolicy.KEEP,
+            if (forceFullScan) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
             request,
         )
     }

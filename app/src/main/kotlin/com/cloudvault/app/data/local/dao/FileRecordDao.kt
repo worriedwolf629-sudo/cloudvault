@@ -4,11 +4,22 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Update
+import androidx.sqlite.db.SupportSQLiteQuery
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.MediaCategory
 import kotlinx.coroutines.flow.Flow
+
+data class AlbumBucketRow(
+    val albumName: String,
+    val itemCount: Int,
+    val totalBytes: Long,
+    val latestAddedSeconds: Long,
+    val cloudOnlyCount: Int,
+    val coverId: Long,
+)
 
 @Dao
 interface FileRecordDao {
@@ -147,4 +158,44 @@ interface FileRecordDao {
 
     @Query("SELECT COALESCE(SUM(sizeBytes), 0) FROM file_records WHERE status = 'UPLOADED' AND targetAccountId = :accountId")
     suspend fun getUploadedBytesForAccount(accountId: Long): Long
+
+    @Query("SELECT contentUri FROM file_records")
+    suspend fun getAllContentUris(): List<String>
+
+    @Query("SELECT COUNT(*) FROM file_records")
+    fun observeTotalCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM file_records WHERE category = :category")
+    fun observeCountByCategory(category: MediaCategory): Flow<Int>
+
+    @Query("SELECT * FROM file_records WHERE id IN (:ids)")
+    suspend fun getByIds(ids: List<Long>): List<FileRecordEntity>
+
+    @Query(
+        """
+        SELECT
+            COALESCE(NULLIF(TRIM(bucketName), ''), 'Other') AS albumName,
+            COUNT(*) AS itemCount,
+            COALESCE(SUM(sizeBytes), 0) AS totalBytes,
+            COALESCE(MAX(dateAddedSeconds), 0) AS latestAddedSeconds,
+            SUM(CASE WHEN status = 'UPLOADED' AND localDeleted = 1 THEN 1 ELSE 0 END) AS cloudOnlyCount,
+            COALESCE(MAX(CASE WHEN category IN ('IMAGE', 'VIDEO') THEN id ELSE 0 END), MAX(id)) AS coverId
+        FROM file_records
+        GROUP BY albumName
+        ORDER BY itemCount DESC, latestAddedSeconds DESC
+        """,
+    )
+    fun observeAlbumBuckets(): Flow<List<AlbumBucketRow>>
+
+    @Query("SELECT COUNT(*) FROM file_records WHERE status = 'UPLOADED' AND localDeleted = 1")
+    fun observeCloudOnlyCount(): Flow<Int>
+
+    @Query("SELECT id FROM file_records WHERE status = 'UPLOADED' AND localDeleted = 1 ORDER BY dateAddedSeconds DESC LIMIT 1")
+    suspend fun getLatestCloudOnlyCoverId(): Long?
+
+    @RawQuery(observedEntities = [FileRecordEntity::class])
+    suspend fun queryRaw(query: SupportSQLiteQuery): List<FileRecordEntity>
+
+    @RawQuery
+    suspend fun countRaw(query: SupportSQLiteQuery): Int
 }

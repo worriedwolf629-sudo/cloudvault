@@ -26,6 +26,13 @@ import com.cloudvault.app.data.media.ThumbnailCacheManager
 import com.cloudvault.app.data.preferences.AppPreferences
 import com.cloudvault.app.domain.backend.BackendRegistry
 import com.cloudvault.app.domain.backend.RangeStreamCapable
+import com.cloudvault.app.domain.gallery.AlbumCardModel
+import com.cloudvault.app.domain.gallery.AlbumGrouping
+import com.cloudvault.app.domain.gallery.AlbumSortMode
+import com.cloudvault.app.domain.gallery.FileCategoryFilter
+import com.cloudvault.app.domain.gallery.FileSortMode
+import com.cloudvault.app.domain.gallery.IntelligentClassificationMode
+import com.cloudvault.app.domain.gallery.ScreenshotSubFilter
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.ByteRange
 import com.cloudvault.app.domain.model.FileStatus
@@ -37,12 +44,17 @@ import com.cloudvault.app.worker.UploadScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,17 +77,36 @@ data class PendingSingleDelete(
     val keepCloudRecord: Boolean,
 )
 
+data class AlbumsUiState(
+    val albums: List<AlbumCardModel> = emptyList(),
+    val coversById: Map<Long, FileRecordEntity> = emptyMap(),
+    val sortMode: AlbumSortMode = AlbumSortMode.MOST_ITEMS,
+    val classificationMode: IntelligentClassificationMode = IntelligentClassificationMode.OFF,
+)
+
+data class PagedFilesUiState(
+    val items: List<FileRecordEntity> = emptyList(),
+    val totalCount: Int = 0,
+    val hasMore: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val filter: FileCategoryFilter = FileCategoryFilter.ALL,
+    val sortMode: FileSortMode = FileSortMode.DATE_DESC,
+    val searchQuery: String = "",
+    val activeAlbum: AlbumCardModel? = null,
+    val screenshotSubFilter: ScreenshotSubFilter = ScreenshotSubFilter.ALL,
+)
+
 data class GalleryUiState(
     val visualGroups: List<GalleryDateGroup> = emptyList(),
     val visualItems: List<FileRecordEntity> = emptyList(),
     val audioItems: List<FileRecordEntity> = emptyList(),
-    val documentItems: List<FileRecordEntity> = emptyList(),
-    val allFiles: List<FileRecordEntity> = emptyList(),
+    val totalFileCount: Int = 0,
     val accountsById: Map<Long, BackendAccountEntity> = emptyMap(),
     val timelineGrouping: String = "DAY",
     val audioPlayback: AudioPlaybackState = AudioPlaybackState(),
 )
 
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class GalleryViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -104,27 +135,18 @@ class GalleryViewModel @Inject constructor(
     val audioPlayback: StateFlow<AudioPlaybackState> = audioPlayerController.state
 
     val uiState: StateFlow<GalleryUiState> = combine(
-        fileRecordDao.observeByCategories(
-            listOf(
-                MediaCategory.IMAGE,
-                MediaCategory.VIDEO,
-                MediaCategory.AUDIO,
-                MediaCategory.DOCUMENT,
-            ),
-        ),
+        fileRecordDao.observeByCategories(listOf(MediaCategory.IMAGE, MediaCategory.VIDEO)),
+        fileRecordDao.observeByCategories(listOf(MediaCategory.AUDIO)),
+        fileRecordDao.observeTotalCount(),
         backendAccountDao.observeAll(),
         appPreferences.settings,
-    ) { items, accounts, settings ->
-        val visuals = items.filter { it.category == MediaCategory.IMAGE || it.category == MediaCategory.VIDEO }
-        val audio = items.filter { it.category == MediaCategory.AUDIO }
-        val docs = items.filter { it.category == MediaCategory.DOCUMENT }
+    ) { visuals, audio, totalCount, accounts, settings ->
         val groupedVisuals = groupByDate(visuals, settings.timelineGrouping)
         GalleryUiState(
             visualGroups = groupedVisuals,
-            visualItems = groupedVisuals.flatMap { it.items },
+            visualItems = visuals,
             audioItems = audio,
-            documentItems = docs,
-            allFiles = items,
+            totalFileCount = totalCount,
             accountsById = accounts.associateBy { it.id },
             timelineGrouping = settings.timelineGrouping,
         )
@@ -135,6 +157,273 @@ class GalleryViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = GalleryUiState(),
         )
+
+    private val _albumSortMode = MutableStateFlow(AlbumSortMode.MOST_ITEMS)
+    private val _activeAlbum = MutableStateFlow<AlbumCardModel?>(null)
+    private val _filesFilter = MutableStateFlow(FileCategoryFilter.ALL)
+    private val _filesSortMode = MutableStateFlow(FileSortMode.DATE_DESC)
+    private val _filesSearchInput = MutableStateFlow("")
+    private val _screenshotSubFilter = MutableStateFlow(ScreenshotSubFilter.ALL)
+    private val _pagedFiles = MutableStateFlow(PagedFilesUiState())
+    val pagedFilesState: StateFlow<PagedFilesUiState> = _pagedFiles.asStateFlow()
+
+    val searchQuery: StateFlow<String> = _filesSearchInput.asStateFlow()
+
+    val albumsUiState: StateFlow<AlbumsUiState> = combine(
+        fileRecordDao.observeAlbumBuckets(),
+        fileRecordDao.observeCloudOnlyCount(),
+        _albumSortMode,
+        appPreferences.settings,
+    ) { rows, cloudOnlyCount, sortMode, settings ->
+        val cloudCoverId = if (cloudOnlyCount > 0) fileRecordDao.getLatestCloudOnlyCoverId() else null
+        val (cards, _) = AlbumGrouping.buildAlbumGrid(
+            rows = rows,
+            cloudOnlyCount = cloudOnlyCount,
+            cloudOnlyCoverId = cloudCoverId,
+            sortMode = sortMode,
+        )
+        val neededIds = cards.flatMap { it.coverIds }.distinct()
+        val covers = if (neededIds.isNotEmpty()) {
+            fileRecordDao.getByIds(neededIds).associateBy { it.id }
+        } else {
+            emptyMap()
+        }
+        val mode = runCatching {
+            IntelligentClassificationMode.valueOf(settings.intelligentClassificationMode)
+        }.getOrDefault(IntelligentClassificationMode.OFF)
+        AlbumsUiState(
+            albums = cards,
+            coversById = covers,
+            sortMode = sortMode,
+            classificationMode = mode,
+        )
+    }
+        .flowOn(Dispatchers.IO)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = AlbumsUiState(),
+        )
+
+    private val _albumDetailState = MutableStateFlow(PagedFilesUiState())
+    val albumDetailState: StateFlow<PagedFilesUiState> = _albumDetailState.asStateFlow()
+
+    init {
+        // Indexed paginated query with 150ms debounced search for Docs & Files tab
+        viewModelScope.launch {
+            combine(
+                _filesFilter,
+                _filesSortMode,
+                _filesSearchInput.debounce(150L),
+            ) { filter, sort, search -> Triple(filter, sort, search) }
+                .collect { (filter, sort, search) ->
+                    loadFilesPageInternal(filter = filter, sort = sort, search = search, append = false)
+                }
+        }
+        // Indexed paginated query for Album Detail / Screenshot Organizer
+        viewModelScope.launch {
+            combine(
+                _activeAlbum,
+                _filesSortMode,
+                _screenshotSubFilter,
+            ) { album, sort, sub -> Triple(album, sort, sub) }
+                .collect { (album, sort, sub) ->
+                    if (album == null) {
+                        _albumDetailState.value = PagedFilesUiState()
+                    } else {
+                        loadAlbumPageInternal(album = album, sort = sort, subFilter = sub, append = false)
+                    }
+                }
+        }
+    }
+
+    fun setAlbumSortMode(mode: AlbumSortMode) {
+        _albumSortMode.value = mode
+    }
+
+    fun setFilesFilter(filter: FileCategoryFilter) {
+        _filesFilter.value = filter
+    }
+
+    fun setFilesSortMode(mode: FileSortMode) {
+        _filesSortMode.value = mode
+    }
+
+    fun setFilesSearchQuery(query: String) {
+        _filesSearchInput.value = query
+    }
+
+    fun openAlbum(album: AlbumCardModel) {
+        _screenshotSubFilter.value = ScreenshotSubFilter.ALL
+        _activeAlbum.value = album
+    }
+
+    fun closeAlbum() {
+        _activeAlbum.value = null
+    }
+
+    fun setScreenshotSubFilter(filter: ScreenshotSubFilter) {
+        _screenshotSubFilter.value = filter
+    }
+
+    fun loadNextFilesPage() {
+        val current = _pagedFiles.value
+        if (current.isLoadingMore || !current.hasMore) return
+        viewModelScope.launch {
+            loadFilesPageInternal(
+                filter = _filesFilter.value,
+                sort = _filesSortMode.value,
+                search = _filesSearchInput.value,
+                append = true,
+            )
+        }
+    }
+
+    fun loadNextAlbumPage() {
+        val album = _activeAlbum.value ?: return
+        val current = _albumDetailState.value
+        if (current.isLoadingMore || !current.hasMore) return
+        viewModelScope.launch {
+            loadAlbumPageInternal(
+                album = album,
+                sort = _filesSortMode.value,
+                subFilter = _screenshotSubFilter.value,
+                append = true,
+            )
+        }
+    }
+
+    private suspend fun loadFilesPageInternal(
+        filter: FileCategoryFilter,
+        sort: FileSortMode,
+        search: String,
+        append: Boolean,
+    ) {
+        val existing = if (append) _pagedFiles.value.items else emptyList()
+        if (append) {
+            _pagedFiles.value = _pagedFiles.value.copy(isLoadingMore = true)
+        }
+        val (pageItems, total) = withContext(Dispatchers.IO) {
+            val q = AlbumGrouping.buildPagedQuery(
+                filter = filter,
+                sortMode = sort,
+                searchQuery = search,
+                limit = PAGE_SIZE,
+                offset = existing.size,
+            )
+            val c = AlbumGrouping.buildCountQuery(
+                filter = filter,
+                searchQuery = search,
+            )
+            fileRecordDao.queryRaw(q) to fileRecordDao.countRaw(c)
+        }
+        val combined = if (append) (existing + pageItems).distinctBy { it.id } else pageItems
+        _pagedFiles.value = PagedFilesUiState(
+            items = combined,
+            totalCount = total,
+            hasMore = combined.size < total && pageItems.isNotEmpty(),
+            isLoadingMore = false,
+            filter = filter,
+            sortMode = sort,
+            searchQuery = search,
+        )
+    }
+
+    private suspend fun loadAlbumPageInternal(
+        album: AlbumCardModel,
+        sort: FileSortMode,
+        subFilter: ScreenshotSubFilter,
+        append: Boolean,
+    ) {
+        val existing = if (append) _albumDetailState.value.items else emptyList()
+        if (append) {
+            _albumDetailState.value = _albumDetailState.value.copy(isLoadingMore = true)
+        }
+        val (pageItems, total) = withContext(Dispatchers.IO) {
+            val q = AlbumGrouping.buildPagedQuery(
+                sortMode = sort,
+                rawBucketNames = if (album.isCloudOnly) null else album.rawBucketNames,
+                cloudOnlyOnly = album.isCloudOnly,
+                screenshotSubFilter = if (album.isScreenshots) subFilter else ScreenshotSubFilter.ALL,
+                limit = PAGE_SIZE,
+                offset = existing.size,
+            )
+            val c = AlbumGrouping.buildCountQuery(
+                rawBucketNames = if (album.isCloudOnly) null else album.rawBucketNames,
+                cloudOnlyOnly = album.isCloudOnly,
+                screenshotSubFilter = if (album.isScreenshots) subFilter else ScreenshotSubFilter.ALL,
+            )
+            fileRecordDao.queryRaw(q) to fileRecordDao.countRaw(c)
+        }
+        val combined = if (append) (existing + pageItems).distinctBy { it.id } else pageItems
+        _albumDetailState.value = PagedFilesUiState(
+            items = combined,
+            totalCount = total,
+            hasMore = combined.size < total && pageItems.isNotEmpty(),
+            isLoadingMore = false,
+            sortMode = sort,
+            activeAlbum = album,
+            screenshotSubFilter = subFilter,
+        )
+    }
+
+    fun archiveOldScreenshotsToTelegram(album: AlbumCardModel) {
+        if (!album.isScreenshots) return
+        viewModelScope.launch {
+            val (oldShots, telegramAccount) = withContext(Dispatchers.IO) {
+                val q = AlbumGrouping.buildPagedQuery(
+                    rawBucketNames = album.rawBucketNames,
+                    screenshotSubFilter = ScreenshotSubFilter.OLD,
+                    limit = 200,
+                    offset = 0,
+                )
+                val rows = fileRecordDao.queryRaw(q).filter { it.status == FileStatus.LOCAL_ONLY && !it.localDeleted }
+                val tg = backendAccountDao.getAll().firstOrNull {
+                    it.backendType == BackendType.TELEGRAM && it.isEnabled && it.isAuthenticated
+                }
+                rows to tg
+            }
+            if (oldShots.isEmpty()) {
+                _fileActionMessage.value = "No un-backed-up screenshots older than 30 days found."
+                return@launch
+            }
+            withContext(Dispatchers.IO) {
+                val ids = oldShots.map { it.id }
+                ids.chunked(500).forEach { chunk ->
+                    fileRecordDao.bulkEnqueueForUpload(
+                        ids = chunk,
+                        accountId = telegramAccount?.id,
+                        primaryProvider = "TELEGRAM",
+                    )
+                    syncQueueDao.upsertAll(
+                        chunk.map { id ->
+                            SyncQueueEntity(
+                                assetId = id,
+                                targetProvider = "TELEGRAM",
+                                retryCount = 0,
+                                nextRetryAt = 0L,
+                                priority = 0,
+                            )
+                        },
+                    )
+                }
+            }
+            uploadScheduler.enqueueUploads(ignorePause = false)
+            _fileActionMessage.value = if (telegramAccount != null) {
+                "Queued ${oldShots.size} old screenshot(s) for Telegram Vault! Free up space after upload verifies."
+            } else {
+                "Queued ${oldShots.size} old screenshot(s) for Telegram. Connect Telegram in Dashboard → Setup Guide to start."
+            }
+            loadAlbumPageInternal(album, _filesSortMode.value, _screenshotSubFilter.value, append = false)
+        }
+    }
+
+    fun refreshPagedLists() {
+        viewModelScope.launch {
+            loadFilesPageInternal(_filesFilter.value, _filesSortMode.value, _filesSearchInput.value, append = false)
+            _activeAlbum.value?.let { loadAlbumPageInternal(it, _filesSortMode.value, _screenshotSubFilter.value, append = false) }
+        }
+    }
 
     fun sourceBadgeFor(record: FileRecordEntity): String {
         val acc = record.targetAccountId?.let { uiState.value.accountsById[it] }
@@ -388,6 +677,7 @@ class GalleryViewModel @Inject constructor(
             keepCloudRecord -> "Deleted ${record.fileName} from phone — still safe in the cloud!"
             else -> "Deleted ${record.fileName} from phone storage."
         }
+        refreshPagedLists()
     }
 
     fun queueFileForDestination(record: FileRecordEntity, backendType: BackendType?) {
@@ -427,6 +717,7 @@ class GalleryViewModel @Inject constructor(
             } else {
                 "Queued ${record.fileName} for $destLabel!"
             }
+            refreshPagedLists()
         }
     }
 
@@ -435,11 +726,12 @@ class GalleryViewModel @Inject constructor(
             fileRecordDao.removeFromQueue(record.id)
             syncQueueDao.deleteByAssetId(record.id)
             _fileActionMessage.value = "Removed ${record.fileName} from queue (kept on phone)."
+            refreshPagedLists()
         }
     }
 
     fun scanNow() {
-        mediaStoreObserverManager.triggerImmediateScan()
+        mediaStoreObserverManager.triggerImmediateScan(forceFullScan = true)
         _fileActionMessage.value = "Scanning phone folders for new photos, videos & files..."
     }
 
@@ -681,5 +973,9 @@ class GalleryViewModel @Inject constructor(
                     items = list,
                 )
             }
+    }
+
+    companion object {
+        const val PAGE_SIZE = 50
     }
 }

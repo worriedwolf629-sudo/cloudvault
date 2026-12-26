@@ -1,15 +1,29 @@
 package com.cloudvault.app.ui.navigation
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,55 +32,140 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cloudvault.app.playback.AudioPlaybackState
+import com.cloudvault.app.playback.AudioPlayerController
 import com.cloudvault.app.ui.dashboard.DashboardScreen
 import com.cloudvault.app.ui.gallery.GalleryScreen
 import com.cloudvault.app.ui.queue.QueueScreen
 import com.cloudvault.app.ui.settings.SettingsScreen
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.StateFlow
+import javax.inject.Inject
+
+@HiltViewModel
+class MiniPlayerViewModel @Inject constructor(
+    private val audioPlayerController: AudioPlayerController,
+) : ViewModel() {
+    val state: StateFlow<AudioPlaybackState> = audioPlayerController.state
+    fun togglePlayPause() = audioPlayerController.togglePlayPause()
+    fun skipNext() = audioPlayerController.skipNext()
+    fun skipPrevious() = audioPlayerController.skipPrevious()
+    fun dismiss() = audioPlayerController.stopAndDismiss()
+}
 
 @Composable
 fun CloudVaultAppScaffold(
     modifier: Modifier = Modifier,
+    miniPlayerViewModel: MiniPlayerViewModel = hiltViewModel(),
 ) {
     var currentDestination by rememberSaveable { mutableStateOf(AppDestination.GALLERY) }
     var dashboardTab by rememberSaveable { mutableIntStateOf(0) }
+    val audioState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
 
     Scaffold(
         modifier = modifier,
         containerColor = Color.Transparent,
         bottomBar = {
-            NavigationBar(
-                containerColor = Color(0xD6121510),
-                tonalElevation = 0.dp,
-            ) {
-                AppDestination.entries.forEach { destination ->
-                    val selected = destination == currentDestination
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { currentDestination = destination },
-                        icon = {
-                            Icon(
-                                imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                                contentDescription = destination.label,
+            Column {
+                // Solid persistent mini-player bar visible across all tabs
+                audioState.currentTrack?.let { track ->
+                    Surface(
+                        color = Color(0xFF1D241B),
+                        tonalElevation = 0.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            val duration = audioState.durationMs.coerceAtLeast(1L)
+                            val progress = (audioState.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                        },
-                        label = { Text(destination.label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            unselectedIconColor = Color(0xCCF5F3EC),
-                            unselectedTextColor = Color(0xCCF5F3EC),
-                        ),
-                    )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AudioFile,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = track.fileName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFFF8F6EF),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(onClick = miniPlayerViewModel::skipPrevious, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color(0xFFF8F6EF))
+                                }
+                                IconButton(onClick = miniPlayerViewModel::togglePlayPause, modifier = Modifier.size(34.dp)) {
+                                    Icon(
+                                        imageVector = if (audioState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (audioState.isPlaying) "Pause" else "Play",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                IconButton(onClick = miniPlayerViewModel::skipNext, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color(0xFFF8F6EF))
+                                }
+                                IconButton(onClick = miniPlayerViewModel::dismiss, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Close player", tint = Color(0xCCF5F3EC))
+                                }
+                            }
+                        }
+                    }
+                }
+                NavigationBar(
+                    containerColor = Color(0xFF131711),
+                    tonalElevation = 0.dp,
+                ) {
+                    AppDestination.entries.forEach { destination ->
+                        val selected = destination == currentDestination
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { currentDestination = destination },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
+                                    contentDescription = destination.label,
+                                )
+                            },
+                            label = { Text(destination.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = Color(0xCCF5F3EC),
+                                unselectedTextColor = Color(0xCCF5F3EC),
+                            ),
+                        )
+                    }
                 }
             }
         },
     ) { innerPadding ->
         when (currentDestination) {
-            AppDestination.GALLERY -> GalleryScreen(modifier = Modifier.padding(innerPadding))
+            AppDestination.GALLERY -> GalleryScreen(
+                modifier = Modifier.padding(innerPadding),
+                onNavigateToSettings = { currentDestination = AppDestination.SETTINGS },
+            )
             AppDestination.DASHBOARD -> Column(
                 modifier = Modifier
                     .padding(innerPadding)
@@ -74,7 +173,7 @@ fun CloudVaultAppScaffold(
             ) {
                 PrimaryTabRow(
                     selectedTabIndex = dashboardTab,
-                    containerColor = Color(0x88141712),
+                    containerColor = Color(0xFF161B14),
                 ) {
                     Tab(
                         selected = dashboardTab == 0,

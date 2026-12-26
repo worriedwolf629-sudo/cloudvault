@@ -68,40 +68,51 @@ class AudioPlayerController @Inject constructor(
         return built
     }
 
+    private var queueSnapshot: List<FileRecordEntity> = emptyList()
+    private var activeIndex: Int = -1
+    private var loadJob: Job? = null
+
     fun playQueue(tracks: List<FileRecordEntity>, startIndex: Int) {
         if (tracks.isEmpty() || startIndex !in tracks.indices) return
-        scope.launch {
+        queueSnapshot = tracks
+        playIndexInternal(startIndex)
+    }
+
+    /**
+     * Resolves ONLY the requested track immediately instead of scanning/downloading the entire
+     * audio library before playback starts. Local files begin playing in <200ms.
+     */
+    private fun playIndexInternal(index: Int) {
+        val track = queueSnapshot.getOrNull(index) ?: return
+        activeIndex = index
+        loadJob?.cancel()
+        loadJob = scope.launch {
             _state.update {
                 it.copy(
-                    queue = tracks,
-                    currentIndex = startIndex,
+                    queue = queueSnapshot,
+                    currentIndex = index,
                     isLoading = true,
+                    positionMs = 0L,
+                    durationMs = 0L,
                     errorMessage = null,
                 )
             }
             runCatching {
-                val mediaItems = mutableListOf<MediaItem>()
-                for (track in tracks) {
-                    val resolved = mediaPlaybackResolver.resolveForPlayback(track)
-                    if (resolved is ResolvedMediaSource.Ready) {
-                        mediaItems += MediaItem.Builder()
-                            .setMediaId(track.id.toString())
-                            .setUri(resolved.uri)
-                            .setMediaMetadata(
-                                MediaMetadata.Builder()
-                                    .setTitle(track.fileName)
-                                    .setArtist(track.bucketName ?: "CloudVault Audio")
-                                    .build(),
-                            )
-                            .build()
-                    }
-                }
-                if (mediaItems.isEmpty()) {
-                    throw IllegalStateException("No playable audio tracks available")
-                }
+                val resolved = mediaPlaybackResolver.resolveForPlayback(track)
+                val ready = resolved as? ResolvedMediaSource.Ready
+                    ?: throw IllegalStateException((resolved as? ResolvedMediaSource.Error)?.message ?: "Audio unavailable")
+                val item = MediaItem.Builder()
+                    .setMediaId(track.id.toString())
+                    .setUri(ready.uri)
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(track.fileName)
+                            .setArtist(track.bucketName ?: "CloudVault Audio")
+                            .build(),
+                    )
+                    .build()
                 val ctrl = ensureController()
-                val safeIndex = startIndex.coerceIn(0, mediaItems.lastIndex)
-                ctrl.setMediaItems(mediaItems, safeIndex, 0L)
+                ctrl.setMediaItem(item, 0L)
                 ctrl.prepare()
                 ctrl.play()
             }.onFailure { err ->
@@ -121,11 +132,29 @@ class AudioPlayerController @Inject constructor(
     }
 
     fun skipNext() {
-        controller?.seekToNextMediaItem()
+        if (queueSnapshot.isEmpty()) return
+        val next = (activeIndex + 1).takeIf { it < queueSnapshot.size } ?: return
+        playIndexInternal(next)
     }
 
     fun skipPrevious() {
-        controller?.seekToPreviousMediaItem()
+        if (queueSnapshot.isEmpty()) return
+        val ctrl = controller
+        if (ctrl != null && ctrl.currentPosition > 3_000L) {
+            ctrl.seekTo(0L)
+            return
+        }
+        val prev = (activeIndex - 1).takeIf { it >= 0 } ?: 0
+        playIndexInternal(prev)
+    }
+
+    fun stopAndDismiss() {
+        loadJob?.cancel()
+        controller?.stop()
+        controller?.clearMediaItems()
+        queueSnapshot = emptyList()
+        activeIndex = -1
+        _state.value = AudioPlaybackState()
     }
 
     private fun attachListener(ctrl: MediaController) {
@@ -142,13 +171,15 @@ class AudioPlayerController @Inject constructor(
                             durationMs = ctrl.duration.coerceAtLeast(0L),
                         )
                     }
+                    if (playbackState == Player.STATE_ENDED && activeIndex + 1 < queueSnapshot.size) {
+                        playIndexInternal(activeIndex + 1)
+                    }
                 }
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    val idx = ctrl.currentMediaItemIndex
                     _state.update {
                         it.copy(
-                            currentIndex = idx,
+                            currentIndex = activeIndex,
                             durationMs = ctrl.duration.coerceAtLeast(0L),
                             positionMs = ctrl.currentPosition.coerceAtLeast(0L),
                         )
@@ -168,7 +199,7 @@ class AudioPlayerController @Inject constructor(
                         it.copy(
                             positionMs = ctrl.currentPosition.coerceAtLeast(0L),
                             durationMs = ctrl.duration.coerceAtLeast(0L),
-                            currentIndex = ctrl.currentMediaItemIndex,
+                            currentIndex = activeIndex,
                         )
                     }
                 }

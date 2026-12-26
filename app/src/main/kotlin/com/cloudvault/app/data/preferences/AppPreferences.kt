@@ -42,6 +42,10 @@ data class UserSettings(
     val uploadWindowEndHour: Int = 6,
     val autoQueueNewFiles: Boolean = false,
     val vaultKdfSaltB64: String = "",
+    val lastMediaScanSeconds: Long = 0L,
+    val audioCacheMaxMb: Int = 200,
+    val intelligentClassificationMode: String = "OFF",
+    val autoSyncFoldersOnly: Boolean = true,
 )
 
 @Singleton
@@ -76,6 +80,10 @@ class AppPreferences @Inject constructor(
         val UPLOAD_WINDOW_END_HOUR = intPreferencesKey("upload_window_end_hour")
         val AUTO_QUEUE_NEW_FILES = booleanPreferencesKey("auto_queue_new_files")
         val VAULT_KDF_SALT_B64 = stringPreferencesKey("vault_kdf_salt_b64")
+        val LAST_MEDIA_SCAN_SECONDS = longPreferencesKey("last_media_scan_seconds")
+        val AUDIO_CACHE_MAX_MB = intPreferencesKey("audio_cache_max_mb")
+        val INTELLIGENT_CLASSIFICATION_MODE = stringPreferencesKey("intelligent_classification_mode")
+        val AUTO_SYNC_FOLDERS_ONLY = booleanPreferencesKey("auto_sync_folders_only")
     }
 
     val settings: Flow<UserSettings> = dataStore.data.map { prefs ->
@@ -106,7 +114,7 @@ class AppPreferences @Inject constructor(
             customTelegramApiHashEncrypted = prefs[Keys.CUSTOM_TELEGRAM_API_HASH_ENC] ?: "",
             tieredThresholdMb = (prefs[Keys.TIERED_THRESHOLD_MB] ?: 50).coerceIn(1, 2000),
             driveOverflowPercent = (prefs[Keys.DRIVE_OVERFLOW_PERCENT] ?: 90).coerceIn(50, 99),
-            maxConcurrentUploads = (prefs[Keys.MAX_CONCURRENT_UPLOADS] ?: 2).coerceIn(1, 4),
+            maxConcurrentUploads = (prefs[Keys.MAX_CONCURRENT_UPLOADS] ?: 2).coerceIn(1, 2),
             uploadThumbnailsToCloud = prefs[Keys.UPLOAD_THUMBNAILS_TO_CLOUD] ?: true,
             autoSnapshotEnabled = prefs[Keys.AUTO_SNAPSHOT_ENABLED] ?: true,
             lastSnapshotAtMillis = prefs[Keys.LAST_SNAPSHOT_AT] ?: 0L,
@@ -117,6 +125,10 @@ class AppPreferences @Inject constructor(
             uploadWindowEndHour = (prefs[Keys.UPLOAD_WINDOW_END_HOUR] ?: 6).coerceIn(0, 23),
             autoQueueNewFiles = prefs[Keys.AUTO_QUEUE_NEW_FILES] ?: false,
             vaultKdfSaltB64 = prefs[Keys.VAULT_KDF_SALT_B64] ?: "",
+            lastMediaScanSeconds = prefs[Keys.LAST_MEDIA_SCAN_SECONDS] ?: 0L,
+            audioCacheMaxMb = (prefs[Keys.AUDIO_CACHE_MAX_MB] ?: 200).coerceIn(50, 1000),
+            intelligentClassificationMode = prefs[Keys.INTELLIGENT_CLASSIFICATION_MODE] ?: "OFF",
+            autoSyncFoldersOnly = prefs[Keys.AUTO_SYNC_FOLDERS_ONLY] ?: true,
         )
     }
 
@@ -168,7 +180,7 @@ class AppPreferences @Inject constructor(
     }
 
     suspend fun setMaxConcurrentUploads(count: Int) {
-        dataStore.edit { it[Keys.MAX_CONCURRENT_UPLOADS] = count.coerceIn(1, 4) }
+        dataStore.edit { it[Keys.MAX_CONCURRENT_UPLOADS] = count.coerceIn(1, 2) }
     }
 
     suspend fun setUploadThumbnailsToCloud(enabled: Boolean) {
@@ -207,6 +219,22 @@ class AppPreferences @Inject constructor(
 
     suspend fun setVaultKdfSaltB64(saltB64: String) {
         dataStore.edit { it[Keys.VAULT_KDF_SALT_B64] = saltB64.trim() }
+    }
+
+    suspend fun setLastMediaScanSeconds(seconds: Long) {
+        dataStore.edit { it[Keys.LAST_MEDIA_SCAN_SECONDS] = seconds.coerceAtLeast(0L) }
+    }
+
+    suspend fun setAudioCacheMaxMb(mb: Int) {
+        dataStore.edit { it[Keys.AUDIO_CACHE_MAX_MB] = mb.coerceIn(50, 1000) }
+    }
+
+    suspend fun setIntelligentClassificationMode(mode: String) {
+        dataStore.edit { it[Keys.INTELLIGENT_CLASSIFICATION_MODE] = mode }
+    }
+
+    suspend fun setAutoSyncFoldersOnly(enabled: Boolean) {
+        dataStore.edit { it[Keys.AUTO_SYNC_FOLDERS_ONLY] = enabled }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {

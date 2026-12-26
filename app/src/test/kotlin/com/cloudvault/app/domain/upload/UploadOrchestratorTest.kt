@@ -392,6 +392,15 @@ private class TestFileRecordDao(initial: List<FileRecordEntity>) : FileRecordDao
     override suspend fun deleteById(id: Long) {}
     override fun observeTotalUploadedBytes() = rows.map { list -> list.filter { it.status == FileStatus.UPLOADED }.sumOf { it.sizeBytes } }
     override suspend fun getUploadedBytesForAccount(accountId: Long) = rows.value.filter { it.status == FileStatus.UPLOADED && it.targetAccountId == accountId }.sumOf { it.sizeBytes }
+    override suspend fun getAllContentUris(): List<String> = rows.value.map { it.contentUri }
+    override fun observeTotalCount() = rows.map { it.size }
+    override fun observeCountByCategory(category: MediaCategory) = rows.map { list -> list.count { it.category == category } }
+    override suspend fun getByIds(ids: List<Long>) = rows.value.filter { it.id in ids }
+    override fun observeAlbumBuckets() = rows.map { emptyList<com.cloudvault.app.data.local.dao.AlbumBucketRow>() }
+    override fun observeCloudOnlyCount() = rows.map { 0 }
+    override suspend fun getLatestCloudOnlyCoverId(): Long? = null
+    override suspend fun queryRaw(query: androidx.sqlite.db.SupportSQLiteQuery): List<FileRecordEntity> = emptyList()
+    override suspend fun countRaw(query: androidx.sqlite.db.SupportSQLiteQuery): Int = 0
 }
 
 private class TestFolderRouteDao : FolderRouteDao {

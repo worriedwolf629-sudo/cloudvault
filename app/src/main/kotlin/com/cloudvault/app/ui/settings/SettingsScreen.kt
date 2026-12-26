@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cloudvault.app.data.local.entity.FolderRouteEntity
+import com.cloudvault.app.domain.gallery.IntelligentClassificationMode
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.RoutingStrategy
 import com.cloudvault.app.domain.upload.UploadScheduleMode
@@ -585,7 +586,96 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "Per-Folder Destinations",
+                        text = "Battery, Cache & Queue Controls",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    RuleSwitchRow(
+                        label = "Auto-sync only checked folders below",
+                        checked = settings.autoSyncFoldersOnly,
+                        onCheckedChange = viewModel::setAutoSyncFoldersOnly,
+                    )
+                    Text(
+                        text = "Max concurrent uploads (1–2 keeps scrolling & phone cool):",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1, 2).forEach { count ->
+                            FilterChip(
+                                selected = settings.maxConcurrentUploads == count,
+                                onClick = { viewModel.setMaxConcurrentUploads(count) },
+                                label = { Text("$count worker${if (count > 1) "s" else ""}") },
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Cloud audio & media LRU cache limit:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(100, 200, 500).forEach { mb ->
+                            FilterChip(
+                                selected = settings.audioCacheMaxMb == mb,
+                                onClick = { viewModel.setAudioCacheMaxMb(mb) },
+                                label = { Text("$mb MB") },
+                            )
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { viewModel.setPauseAllUploads(!settings.pauseAllUploads) }) {
+                            Text(if (settings.pauseAllUploads) "Resume Queue" else "Pause All")
+                        }
+                        OutlinedButton(onClick = viewModel::clearPendingQueue) {
+                            Text("Clear Pending Queue")
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Intelligent Classification (Battery-Safe)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Folder albums (Camera, Screenshots, WhatsApp, Telegram) use zero AI and zero extra battery. Optional smart category tagging never runs while scrolling or on low battery.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    IntelligentClassificationMode.entries.forEach { mode ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = settings.intelligentClassificationMode == mode.name,
+                                onClick = { viewModel.setIntelligentClassificationMode(mode.name) },
+                            )
+                            Column {
+                                Text(mode.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(mode.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Folders to Auto-Sync & Destinations",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Medium,
                     )
