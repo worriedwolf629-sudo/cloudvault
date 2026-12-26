@@ -8,9 +8,13 @@ import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -34,12 +39,14 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -55,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,8 +70,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -74,6 +87,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cloudvault.app.R
 import com.cloudvault.app.data.preferences.BackendPreferenceChoice
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.ui.settings.SettingsViewModel
@@ -467,10 +481,10 @@ private fun TelegramOnboardingWizard(
 
     when (step) {
         1 -> {
-            MiniMockupCard(
-                header = "my.telegram.org",
-                lines = listOf("Your Phone Number (+91...)", "Enter Telegram App Code"),
-                highlightLabel = "API development tools",
+            AnnotatedScreenshotCard(
+                resId = R.drawable.guide_telegram_step1_login,
+                caption = "Real screenshot · my.telegram.org (tap to zoom)",
+                contentDescription = "Screenshot of my.telegram.org login highlighting country, phone number, and Next button",
             )
             Text("Sign In to Telegram Core", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             WizardBulletList(
@@ -492,9 +506,10 @@ private fun TelegramOnboardingWizard(
         }
         2 -> {
             MiniMockupCard(
-                header = "Create API Application",
+                header = "my.telegram.org/apps (diagram preview)",
                 lines = listOf("App title: MyCloudGallery", "Short name: mygallery · Platform: Other"),
                 highlightLabel = "App api_id & App api_hash",
+                note = "Diagram preview — this page appears after signing in with your Telegram account.",
             )
             Text("Create Your Personal API App", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             WizardBulletList(
@@ -671,10 +686,10 @@ private fun GoogleDriveOnboardingWizard(
 
     when (step) {
         1 -> {
-            MiniMockupCard(
-                header = "Google Cloud Console",
-                lines = listOf("Top bar: Select a project dropdown", "Name: CloudVault"),
-                highlightLabel = "+ New Project",
+            AnnotatedScreenshotCard(
+                resId = R.drawable.guide_gdrive_step1_project,
+                caption = "Real screenshot · Google Cloud Console (personal info hidden · tap to zoom)",
+                contentDescription = "Screenshot of Google Cloud Console highlighting the project dropdown button",
             )
             Text("Create a Google Cloud Project", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             WizardBulletList(
@@ -688,10 +703,10 @@ private fun GoogleDriveOnboardingWizard(
             WizardFooter(onBack = onBackToChooser, backLabel = "Providers", onNext = { onStepChange(2) })
         }
         2 -> {
-            MiniMockupCard(
-                header = "APIs & Services → Library",
-                lines = listOf("Google Drive API", "Status: Wait until it shows 'Manage'"),
-                highlightLabel = "ENABLE",
+            AnnotatedScreenshotCard(
+                resId = R.drawable.guide_gdrive_step2_enable,
+                caption = "Real screenshot · Google Drive API Library (tap to zoom)",
+                contentDescription = "Screenshot of Google Drive API Library highlighting the Enable button",
             )
             Text("Enable the Google Drive API", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             WizardBulletList(
@@ -704,10 +719,10 @@ private fun GoogleDriveOnboardingWizard(
             WizardFooter(onBack = { onStepChange(1) }, onNext = { onStepChange(3) })
         }
         3 -> {
-            MiniMockupCard(
-                header = "Google Auth Platform",
-                lines = listOf("Overview → Get Started (External)", "Audience → Add Test Users (your Gmail)"),
-                highlightLabel = "Data Access → Scopes",
+            AnnotatedScreenshotCard(
+                resId = R.drawable.guide_gdrive_step3_auth,
+                caption = "Real screenshot · Google Auth Platform (personal info hidden · tap to zoom)",
+                contentDescription = "Screenshot of Google Auth Platform highlighting the menu button for Data Access and Audience",
             )
             Text("Set Up Google Auth Platform & Scopes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             WizardBulletList(
@@ -729,10 +744,10 @@ private fun GoogleDriveOnboardingWizard(
             WizardFooter(onBack = { onStepChange(2) }, onNext = { onStepChange(4) })
         }
         4 -> {
-            MiniMockupCard(
-                header = "Clients → + Create client",
-                lines = listOf("1) Android client (package below + SHA-1)", "2) Web application client (copy Client ID)"),
-                highlightLabel = "Android + Web Client IDs",
+            AnnotatedScreenshotCard(
+                resId = R.drawable.guide_gdrive_step4_client,
+                caption = "Real screenshot · OAuth Overview (tap to zoom)",
+                contentDescription = "Screenshot of OAuth Overview highlighting the Create OAuth client button",
             )
             Text("Create Android & Web OAuth Clients", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             WizardBulletList(
@@ -833,10 +848,128 @@ private fun GoogleDriveOnboardingWizard(
 }
 
 @Composable
+private fun AnnotatedScreenshotCard(
+    @DrawableRes resId: Int,
+    caption: String,
+    contentDescription: String,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF0E171E))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .clickable { expanded = true },
+    ) {
+        Image(
+            painter = painterResource(id = resId),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.FillWidth,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ZoomIn,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+
+    if (expanded) {
+        Dialog(
+            onDismissRequest = { expanded = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            var scale by remember { mutableFloatStateOf(1f) }
+            var offset by remember { mutableStateOf(Offset.Zero) }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.95f))
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                if (scale > 1.1f) {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                } else {
+                                    scale = 2.4f
+                                }
+                            },
+                        )
+                    }
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val newScale = (scale * zoom).coerceIn(1f, 4f)
+                            scale = newScale
+                            offset = if (newScale > 1.01f) offset + pan else Offset.Zero
+                        }
+                    },
+            ) {
+                Image(
+                    painter = painterResource(id = resId),
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(12.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offset.x
+                            translationY = offset.y
+                        },
+                )
+                IconButton(
+                    onClick = { expanded = false },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(16.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.65f)),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close zoom", tint = Color.White)
+                }
+                Text(
+                    text = "Pinch or double-tap to zoom · $caption",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(16.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MiniMockupCard(
     header: String,
     lines: List<String>,
     highlightLabel: String,
+    note: String? = null,
 ) {
     Column(
         modifier = Modifier
@@ -865,6 +998,9 @@ private fun MiniMockupCard(
                 .padding(horizontal = 8.dp, vertical = 3.dp),
         ) {
             Text(highlightLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        }
+        note?.let {
+            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f))
         }
     }
 }
