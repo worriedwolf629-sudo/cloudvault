@@ -22,6 +22,9 @@
       <button type="button" class="top-nav-item" data-page="gallery" aria-current="page">
         <span>Gallery</span>
       </button>
+      <button type="button" class="top-nav-item" data-page="screenshots">
+        <span>Screenshots</span>
+      </button>
       <button type="button" class="top-nav-item" data-page="dashboard">
         <span>Dashboard <em class="nav-dot-count" id="navQueueCount" hidden>0</em></span>
       </button>
@@ -98,7 +101,12 @@
       <div id="galleryQuickStart" class="quick-start-wrap"></div>
     </section>
 
-    <!-- PAGE 2: DASHBOARD -->
+    <!-- PAGE 2: SCREENSHOTS ORGANIZER -->
+    <section class="page" id="page-screenshots" aria-label="Screenshots" hidden>
+      <div id="screenshotsContainer"></div>
+    </section>
+
+    <!-- PAGE 3: DASHBOARD -->
     <section class="page" id="page-dashboard" aria-label="Dashboard" hidden>
       <div id="dashboardContainer" class="stack-lg"></div>
     </section>
@@ -165,6 +173,23 @@
     <div id="safeDeleteBody" class="dialog-body"></div>
   </dialog>
 
+  <dialog id="screenshotDetailDialog" class="dialog-wide" closedby="any" aria-labelledby="screenshotDetailTitle">
+    <div class="dialog-header">
+      <h1 id="screenshotDetailTitle">Screenshot</h1>
+      <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close">✕</button></form>
+    </div>
+    <div id="screenshotDetailBody" class="dialog-body"></div>
+  </dialog>
+
+  <dialog id="screenshotAiDialog" closedby="any" aria-labelledby="screenshotAiTitle">
+    <div class="dialog-header">
+      <h1 id="screenshotAiTitle">AI Settings (Optional BYO Key)</h1>
+      <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close">✕</button></form>
+    </div>
+    <div id="screenshotAiBody" class="dialog-body"></div>
+  </dialog>
+
   <script src="./app.js"></script>
+  <script src="./screenshots.js"></script>
 </body>
 </html>

@@ -9,6 +9,13 @@ import { computeDrivePoolSummary, matchFolderRoute, selectDestination } from "./
 import { createGoogleDriveClient } from "./lib/gdrive.js";
 import { createTelegramManager } from "./lib/telegram.js";
 import { createSyncEngine } from "./lib/engine.js";
+import {
+  buildSortedCategorySummary,
+  createDefaultOcrProvider,
+  createScreenshotWorker,
+  isValidScreenshotCategory,
+  smartSortOtherWithGemini,
+} from "./lib/screenshots.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8765);
@@ -30,6 +37,10 @@ function emit(eventName, payload) {
 const gdrive = createGoogleDriveClient(store);
 const telegram = createTelegramManager(store);
 const engine = createSyncEngine({ store, gdrive, telegram, dataDir: DATA_DIR, emit });
+const ocrProvider = createDefaultOcrProvider({ dataDir: DATA_DIR });
+const screenshotWorker = createScreenshotWorker({ store, ocrProvider, emit, yieldMs: 120 });
+// Delta-register any existing screenshots in SQLite without running background polling
+screenshotWorker.syncNewScreenshots();
 
 const oauthStates = new Map(); // state -> createdAt
 
@@ -318,12 +329,16 @@ app.post("/api/files/upload", upload.array("files", 20), async (req, res) => {
   if (req.body?.autoUpload !== "false") {
     engine.processQueue().catch(() => {});
   }
+  const addedShots = screenshotWorker.syncNewScreenshots();
+  if (addedShots > 0) screenshotWorker.processPending().catch(() => {});
   res.json({ ok: true, results });
 });
 
 app.post("/api/files/scan-folders", async (_req, res) => {
   const summary = await engine.scanWatchFolders();
   if (summary.added > 0) engine.processQueue().catch(() => {});
+  const addedShots = screenshotWorker.syncNewScreenshots();
+  if (addedShots > 0) screenshotWorker.processPending().catch(() => {});
   res.json({ ok: true, ...summary });
 });
 
@@ -474,6 +489,94 @@ app.post("/api/snapshots/upload-cloud", async (_req, res) => {
 
 app.post("/api/snapshots/restore", (req, res) => {
   const result = engine.restoreSnapshotEnvelope(req.body);
+  res.json({ ok: true, ...result });
+});
+
+// ---- Screenshot Organizer (FTS5 + Deterministic 9-Category Classifier + Optional OCR/AI) ----
+app.get("/api/screenshots/summary", async (_req, res) => {
+  const counts = store.getScreenshotCounts();
+  const categories = buildSortedCategorySummary(counts.countsByCategory);
+  const ocrAvailable = await ocrProvider.isAvailable();
+  const ocrMode = await ocrProvider.modeName();
+  res.json({
+    ...counts,
+    categories,
+    worker: screenshotWorker.getStatus(),
+    ocrAvailable,
+    ocrMode,
+    geminiConfigured: Boolean(store.getGeminiApiKey()),
+  });
+});
+
+app.get("/api/screenshots", (req, res) => {
+  const search = String(req.query.search || "").trim();
+  const category = String(req.query.category || "").trim();
+  const monthOnly = req.query.monthOnly === "true";
+  const limit = Number(req.query.limit || 40);
+  const offset = Number(req.query.offset || 0);
+  const result = search
+    ? store.searchScreenshotsFts(search, limit, offset)
+    : store.listScreenshots({ category, monthOnly, limit, offset });
+  res.json(result);
+});
+
+app.get("/api/screenshots/:assetId", (req, res) => {
+  const row = store.getScreenshotRow(Number(req.params.assetId));
+  if (!row) return res.status(404).json({ error: "Screenshot not found" });
+  res.json(row);
+});
+
+app.patch("/api/screenshots/:assetId", (req, res) => {
+  const assetId = Number(req.params.assetId);
+  let row = store.getScreenshotRow(assetId);
+  if (!row) return res.status(404).json({ error: "Screenshot not found" });
+  if (req.body?.category !== undefined) {
+    if (!isValidScreenshotCategory(req.body.category)) {
+      return res.status(400).json({ error: "Invalid screenshot category." });
+    }
+    row = store.updateScreenshotCategory(assetId, String(req.body.category), true);
+  }
+  if (req.body?.userNote !== undefined) {
+    row = store.updateScreenshotNote(assetId, String(req.body.userNote));
+  }
+  res.json({ ok: true, screenshot: row });
+});
+
+app.post("/api/screenshots/scan", (_req, res) => {
+  const added = screenshotWorker.syncNewScreenshots();
+  screenshotWorker.processPending().catch(() => {});
+  res.json({ ok: true, added, worker: screenshotWorker.getStatus() });
+});
+
+app.post("/api/screenshots/pause", (_req, res) => {
+  res.json({ ok: true, worker: screenshotWorker.pause() });
+});
+
+app.post("/api/screenshots/resume", (_req, res) => {
+  res.json({ ok: true, worker: screenshotWorker.resume() });
+});
+
+app.post("/api/screenshots/recategorize", (_req, res) => {
+  const result = screenshotWorker.recategorizeAll();
+  res.json({ ok: true, ...result });
+});
+
+app.post("/api/screenshots/:assetId/archive-telegram", (req, res) => {
+  const assetId = Number(req.params.assetId);
+  const rec = store.getFile(assetId);
+  if (!rec) return res.status(404).json({ error: "Screenshot not found" });
+  store.queueFileToProvider(assetId, "TELEGRAM");
+  engine.processQueue({ ignoreBackoff: true }).catch(() => {});
+  res.json({ ok: true, assetId, targetProvider: "TELEGRAM" });
+});
+
+app.post("/api/screenshots/ai-settings", (req, res) => {
+  const configured = store.setGeminiApiKey(req.body?.geminiApiKey || "");
+  res.json({ ok: true, geminiConfigured: configured });
+});
+
+app.post("/api/screenshots/smart-sort-other", async (_req, res) => {
+  const result = await smartSortOtherWithGemini({ store });
   res.json({ ok: true, ...result });
 });
 

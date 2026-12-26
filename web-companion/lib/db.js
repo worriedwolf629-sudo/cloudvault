@@ -88,6 +88,56 @@ export function createStore(dataDir) {
       preferredBackendType TEXT,
       isEnabled INTEGER NOT NULL DEFAULT 1
     );
+
+    CREATE TABLE IF NOT EXISTS screenshot_index (
+      asset_id INTEGER PRIMARY KEY,
+      category TEXT NOT NULL DEFAULT 'other',
+      manual_override INTEGER NOT NULL DEFAULT 0,
+      ocr_text TEXT NOT NULL DEFAULT '',
+      user_note TEXT NOT NULL DEFAULT '',
+      ocr_status TEXT NOT NULL DEFAULT 'PENDING',
+      captured_at INTEGER NOT NULL,
+      indexed_at INTEGER,
+      FOREIGN KEY (asset_id) REFERENCES file_records(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_screenshot_category ON screenshot_index(category);
+    CREATE INDEX IF NOT EXISTS idx_screenshot_captured ON screenshot_index(captured_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_screenshot_status ON screenshot_index(ocr_status);
+
+    CREATE VIRTUAL TABLE IF NOT EXISTS screenshot_fts USING fts5(
+      asset_id UNINDEXED,
+      ocr_text,
+      user_note,
+      file_name,
+      category
+    );
+
+    CREATE TRIGGER IF NOT EXISTS trg_screenshot_ai AFTER INSERT ON screenshot_index BEGIN
+      INSERT INTO screenshot_fts(asset_id, ocr_text, user_note, file_name, category)
+      SELECT NEW.asset_id, NEW.ocr_text, NEW.user_note, COALESCE(f.fileName, ''), NEW.category
+      FROM file_records f WHERE f.id = NEW.asset_id;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_screenshot_au AFTER UPDATE OF ocr_text, user_note, category ON screenshot_index BEGIN
+      DELETE FROM screenshot_fts WHERE asset_id = OLD.asset_id;
+      INSERT INTO screenshot_fts(asset_id, ocr_text, user_note, file_name, category)
+      SELECT NEW.asset_id, NEW.ocr_text, NEW.user_note, COALESCE(f.fileName, ''), NEW.category
+      FROM file_records f WHERE f.id = NEW.asset_id;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_screenshot_ad AFTER DELETE ON screenshot_index BEGIN
+      DELETE FROM screenshot_fts WHERE asset_id = OLD.asset_id;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_file_records_rename_fts AFTER UPDATE OF fileName ON file_records
+    WHEN EXISTS (SELECT 1 FROM screenshot_index s WHERE s.asset_id = NEW.id)
+    BEGIN
+      DELETE FROM screenshot_fts WHERE asset_id = NEW.id;
+      INSERT INTO screenshot_fts(asset_id, ocr_text, user_note, file_name, category)
+      SELECT s.asset_id, s.ocr_text, s.user_note, NEW.fileName, s.category
+      FROM screenshot_index s WHERE s.asset_id = NEW.id;
+    END;
   `);
 
   const defaults = {
@@ -109,6 +159,7 @@ export function createStore(dataDir) {
     watchFoldersJson: "[]",
     dekEnc: "",
     dekSaltB64: "",
+    geminiApiKeyEnc: "",
   };
 
   const insertDefault = db.prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)");
@@ -209,6 +260,17 @@ export function createStore(dataDir) {
     const encHash = getRawSetting("telegramApiHashEnc");
     const apiHash = encHash ? openSecret(encHash, masterKey) : (process.env.TELEGRAM_API_HASH || "");
     return { apiId, apiHash };
+  }
+
+  function getGeminiApiKey() {
+    const enc = getRawSetting("geminiApiKeyEnc");
+    return enc ? openSecret(enc, masterKey) : "";
+  }
+
+  function setGeminiApiKey(apiKey) {
+    const clean = String(apiKey || "").trim();
+    setRawSetting("geminiApiKeyEnc", clean ? sealSecret(clean, masterKey) : "");
+    return Boolean(clean);
   }
 
   function mapAccount(row, includeSecrets = false) {
@@ -468,12 +530,208 @@ export function createStore(dataDir) {
     return listFolderRoutes();
   }
 
+  // ---- Screenshot Organizer Index & FTS5 Helpers ----
+  function upsertScreenshotPending(assetId, capturedAtMillis, initialCategory = "other") {
+    db.prepare(`
+      INSERT OR IGNORE INTO screenshot_index (asset_id, category, manual_override, ocr_text, user_note, ocr_status, captured_at, indexed_at)
+      VALUES (?, ?, 0, '', '', 'PENDING', ?, NULL)
+    `).run(assetId, initialCategory, Number(capturedAtMillis || Date.now()));
+  }
+
+  function getScreenshotRow(assetId) {
+    const row = db.prepare(`
+      SELECT s.*, f.fileName, f.mimeType, f.category AS mediaCategory, f.bucketName, f.localPath,
+             f.sizeBytes, f.status AS syncStatus, f.primaryProvider, f.remoteId, f.localDeleted,
+             f.createdAtMillis, f.dateModifiedMillis, f.targetAccountId, f.encryptionMetadata
+      FROM screenshot_index s
+      JOIN file_records f ON f.id = s.asset_id
+      WHERE s.asset_id = ?
+    `).get(assetId);
+    if (!row) return null;
+    return {
+      ...row,
+      manual_override: Boolean(row.manual_override),
+      localDeleted: Boolean(row.localDeleted),
+      sizeBytes: Number(row.sizeBytes),
+      captured_at: Number(row.captured_at),
+      indexed_at: row.indexed_at == null ? null : Number(row.indexed_at),
+    };
+  }
+
+  function saveScreenshotOcrResult(assetId, { ocrText = "", status = "INDEXED", category = null }) {
+    const cur = db.prepare("SELECT manual_override, category FROM screenshot_index WHERE asset_id = ?").get(assetId);
+    if (!cur) return null;
+    const nextCategory = cur.manual_override ? cur.category : (category || cur.category || "other");
+    db.prepare(`
+      UPDATE screenshot_index
+      SET ocr_text = ?, ocr_status = ?, category = ?, indexed_at = ?
+      WHERE asset_id = ?
+    `).run(String(ocrText || ""), status, nextCategory, Date.now(), assetId);
+    return getScreenshotRow(assetId);
+  }
+
+  function updateScreenshotCategory(assetId, category, manualOverride = true) {
+    db.prepare("UPDATE screenshot_index SET category = ?, manual_override = ? WHERE asset_id = ?")
+      .run(String(category || "other"), manualOverride ? 1 : 0, assetId);
+    return getScreenshotRow(assetId);
+  }
+
+  function updateScreenshotNote(assetId, userNote) {
+    db.prepare("UPDATE screenshot_index SET user_note = ? WHERE asset_id = ?")
+      .run(String(userNote || ""), assetId);
+    return getScreenshotRow(assetId);
+  }
+
+  function listPendingScreenshots(limit = 500) {
+    return db.prepare(`
+      SELECT s.asset_id, s.captured_at, f.fileName, f.localPath, f.mimeType, f.bucketName
+      FROM screenshot_index s
+      JOIN file_records f ON f.id = s.asset_id
+      WHERE s.ocr_status = 'PENDING'
+      ORDER BY s.captured_at DESC
+      LIMIT ?
+    `).all(limit);
+  }
+
+  function getScreenshotCounts() {
+    const totals = db.prepare(`
+      SELECT
+        COUNT(*) AS totalCount,
+        SUM(CASE WHEN ocr_status = 'INDEXED' THEN 1 ELSE 0 END) AS indexedCount,
+        SUM(CASE WHEN ocr_status = 'PENDING' THEN 1 ELSE 0 END) AS pendingCount,
+        SUM(CASE WHEN ocr_status = 'FAILED' THEN 1 ELSE 0 END) AS failedCount
+      FROM screenshot_index
+    `).get();
+    const monthStart = new Date();
+    monthStart.setDate(1);
+    monthStart.setHours(0, 0, 0, 0);
+    const monthCount = db.prepare("SELECT COUNT(*) AS c FROM screenshot_index WHERE captured_at >= ?").get(monthStart.getTime()).c;
+    const catRows = db.prepare("SELECT category, COUNT(*) AS c FROM screenshot_index GROUP BY category").all();
+    const countsByCategory = {};
+    for (const r of catRows) countsByCategory[r.category] = Number(r.c);
+    return {
+      totalCount: Number(totals.totalCount || 0),
+      indexedCount: Number(totals.indexedCount || 0),
+      pendingCount: Number(totals.pendingCount || 0),
+      failedCount: Number(totals.failedCount || 0),
+      monthCount: Number(monthCount || 0),
+      countsByCategory,
+    };
+  }
+
+  function listScreenshots({ category = "", monthOnly = false, limit = 40, offset = 0 } = {}) {
+    const clauses = [];
+    const args = [];
+    if (category && category !== "all") {
+      clauses.push("s.category = ?");
+      args.push(category);
+    }
+    if (monthOnly) {
+      const monthStart = new Date();
+      monthStart.setDate(1);
+      monthStart.setHours(0, 0, 0, 0);
+      clauses.push("s.captured_at >= ?");
+      args.push(monthStart.getTime());
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+    const total = db.prepare(`SELECT COUNT(*) AS c FROM screenshot_index s ${where}`).get(...args).c;
+    const rows = db.prepare(`
+      SELECT s.*, f.fileName, f.mimeType, f.bucketName, f.sizeBytes, f.status AS syncStatus,
+             f.primaryProvider, f.remoteId, f.localDeleted, f.targetAccountId, f.encryptionMetadata
+      FROM screenshot_index s
+      JOIN file_records f ON f.id = s.asset_id
+      ${where}
+      ORDER BY s.captured_at DESC, s.asset_id DESC
+      LIMIT ? OFFSET ?
+    `).all(...args, Math.max(1, Math.min(200, Number(limit) || 40)), Math.max(0, Number(offset) || 0));
+    return {
+      totalCount: Number(total || 0),
+      items: rows.map((r) => ({
+        ...r,
+        manual_override: Boolean(r.manual_override),
+        localDeleted: Boolean(r.localDeleted),
+        sizeBytes: Number(r.sizeBytes),
+        captured_at: Number(r.captured_at),
+        snippet: "",
+      })),
+    };
+  }
+
+  function searchScreenshotsFts(rawQuery, limit = 40, offset = 0) {
+    const cleaned = String(rawQuery || "").trim();
+    if (!cleaned) return listScreenshots({ limit, offset });
+    // Build safe FTS5 prefix tokens stripping special FTS syntax characters
+    const tokens = cleaned
+      .replace(/[^\p{L}\p{N}\s₹._-]/gu, " ")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((t) => `"${t.replace(/"/g, "")}"*`);
+    if (!tokens.length) return { totalCount: 0, items: [] };
+    const matchExpr = tokens.join(" AND ");
+    const total = db.prepare("SELECT COUNT(*) AS c FROM screenshot_fts WHERE screenshot_fts MATCH ?").get(matchExpr).c;
+    const rows = db.prepare(`
+      SELECT s.*, f.fileName, f.mimeType, f.bucketName, f.sizeBytes, f.status AS syncStatus,
+             f.primaryProvider, f.remoteId, f.localDeleted, f.targetAccountId, f.encryptionMetadata,
+             snippet(screenshot_fts, -1, '<mark>', '</mark>', '…', 10) AS snippet
+      FROM screenshot_fts
+      JOIN screenshot_index s ON s.asset_id = screenshot_fts.asset_id
+      JOIN file_records f ON f.id = s.asset_id
+      WHERE screenshot_fts MATCH ?
+      ORDER BY bm25(screenshot_fts), s.captured_at DESC
+      LIMIT ? OFFSET ?
+    `).all(matchExpr, Math.max(1, Math.min(200, Number(limit) || 40)), Math.max(0, Number(offset) || 0));
+    return {
+      totalCount: Number(total || 0),
+      items: rows.map((r) => ({
+        ...r,
+        manual_override: Boolean(r.manual_override),
+        localDeleted: Boolean(r.localDeleted),
+        sizeBytes: Number(r.sizeBytes),
+        captured_at: Number(r.captured_at),
+        snippet: r.snippet || "",
+      })),
+    };
+  }
+
+  function listNonManualScreenshotsForRecategorize() {
+    return db.prepare(`
+      SELECT s.asset_id, s.ocr_text, s.category, f.fileName
+      FROM screenshot_index s
+      JOIN file_records f ON f.id = s.asset_id
+      WHERE s.manual_override = 0
+    `).all();
+  }
+
+  function listOtherNonManualScreenshots() {
+    return db.prepare(`
+      SELECT s.asset_id, s.ocr_text, f.fileName
+      FROM screenshot_index s
+      JOIN file_records f ON f.id = s.asset_id
+      WHERE s.manual_override = 0 AND s.category = 'other'
+    `).all();
+  }
+
+  function queueFileToProvider(assetId, targetProvider = "TELEGRAM") {
+    const now = Date.now();
+    db.prepare("UPDATE file_records SET status = CASE WHEN status = 'UPLOADED' THEN status ELSE 'PENDING' END, primaryProvider = ?, updatedAtMillis = ? WHERE id = ?")
+      .run(targetProvider, now, assetId);
+    db.prepare(`
+      INSERT INTO sync_queue (assetId, targetProvider, retryCount, nextRetryAt, lastError, priority, createdAtMillis)
+      VALUES (?, ?, 0, 0, NULL, 5, ?)
+      ON CONFLICT(assetId) DO UPDATE SET targetProvider = excluded.targetProvider, nextRetryAt = 0, lastError = NULL
+    `).run(assetId, targetProvider, now);
+  }
+
   return {
     db, masterKey, getRawSetting, setRawSetting,
     getPayloadKey, setPayloadPassphrase,
     getSettingsPublic, updateSettings, getGoogleOAuthConfig, getTelegramAppConfig,
+    getGeminiApiKey, setGeminiApiKey,
     listAccounts, getAccount, upsertAccount, updateAccountPatch, updateAccountQuota, incrementAccountUsage, deleteAccount,
     listFiles, getFile, findFileBySha256, insertFile, updateFileProgress, markFileUploaded, markFileFailed, resetFilePending, markLocalDeleted, deleteFileRecord,
     listQueue, listFolderRoutes, upsertFolderRoute, deleteFolderRoute,
+    upsertScreenshotPending, getScreenshotRow, saveScreenshotOcrResult, updateScreenshotCategory, updateScreenshotNote,
+    listPendingScreenshots, getScreenshotCounts, listScreenshots, searchScreenshotsFts,
+    listNonManualScreenshotsForRecategorize, listOtherNonManualScreenshots, queueFileToProvider,
   };
 }

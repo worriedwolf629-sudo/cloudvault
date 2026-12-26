@@ -137,7 +137,7 @@
       if (b.dataset.page === name) b.setAttribute("aria-current", "page");
       else b.removeAttribute("aria-current");
     });
-    $("#portalPageTitle").textContent = { gallery: "Gallery", dashboard: "Dashboard", settings: "Settings" }[name] || "CloudVault";
+    $("#portalPageTitle").textContent = { gallery: "Gallery", screenshots: "Screenshots", dashboard: "Dashboard", settings: "Settings" }[name] || "CloudVault";
     window.scrollTo({ top: 0, behavior: "instant" });
     renderAll();
   }
