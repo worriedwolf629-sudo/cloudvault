@@ -1,5 +1,8 @@
 # CloudVault
 
+> **[⬇ Download CloudVault APK (`v1.0.0-beta`)](https://github.com/worriedwolf629-sudo/cloudvault/releases/download/v1.0.0-beta/CloudVault-v1.0.0-beta.apk)** · [Release Notes & Checksum](https://github.com/worriedwolf629-sudo/cloudvault/releases/tag/v1.0.0-beta)  
+> Android 8.0+ · Universal debug-signed beta · Zero hardcoded API keys (bring your own Telegram / Google Drive keys via the in-app **Setup Guide**).
+
 **CloudVault** is an open-source cloud gallery & auto-sync app for **Android** (with a local **laptop web companion**) that lets you browse all your photos, videos, music, PDFs, PPTs, and documents — and back up only what you choose to **your own Telegram private channel** and **Google Drive accounts**, with **always-on AES-256-GCM encryption** so cloud providers cannot read your files.
 
 > **Disclaimer:** CloudVault is a personal backup utility built on official APIs (**TDLib** and **Google Drive API v3**). Neither Telegram nor Google guarantees unlimited free backup storage. Always keep a separate copy of irreplaceable memories (3-2-1 backup rule).
@@ -59,7 +62,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 *(No USB cable? Copy `app/build/outputs/apk/debug/app-debug.apk` to your phone, tap it, allow "Install unknown apps", and tap Install.)*
 
-> **Note:** Prebuilt APKs are not published under Releases yet — building from source guarantees you are installing the exact code in this repo.
+> **Fastest Install:** Download the ready-made **[CloudVault-v1.0.0-beta.apk](https://github.com/worriedwolf629-sudo/cloudvault/releases/download/v1.0.0-beta/CloudVault-v1.0.0-beta.apk)** from **[GitHub Releases](https://github.com/worriedwolf629-sudo/cloudvault/releases/tag/v1.0.0-beta)**, tap it on your phone, and allow **Install unknown apps**. The public signing SHA-1 for connecting Google Drive is listed in the release notes.
 
 ### Step 2: First-Time Permissions on Phone
 1. Open **Gallery** and tap **`Allow`** for **Photos, Videos & Music**.
