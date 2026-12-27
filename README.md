@@ -1,9 +1,10 @@
 # CloudVault
-
-> **[⬇ Download CloudVault APK (`v1.1.0-beta`)](https://github.com/worriedwolf629-sudo/cloudvault/releases/download/v1.1.0-beta/CloudVault-v1.1.0-beta.apk)** · [Release Notes & Checksum](https://github.com/worriedwolf629-sudo/cloudvault/releases/tag/v1.1.0-beta)  
-> Android 8.0+ · Universal debug-signed beta · Zero hardcoded API keys (bring your own Telegram / Google Drive keys via the in-app **Setup Guide**).
-
-**CloudVault** is an open-source cloud gallery & auto-sync app for **Android** (with a local **laptop web companion**) that lets you browse all your photos, videos, music, PDFs, PPTs, and documents — and back up only what you choose to **your own Telegram private channel** and **Google Drive accounts**, with **always-on AES-256-GCM encryption** so cloud providers cannot read your files.
+Encrypted cloud gallery for Android users who want to back up photos, videos, and files to their own Telegram and Google Drive.
+![CloudVault quick tour (7s demo)](docs/demo.gif)
+```bash
+git clone https://github.com/worriedwolf629-sudo/cloudvault.git && cd cloudvault && ./gradlew installDebug
+```
+[⬇ Download APK (`v1.1.0-beta`)](https://github.com/worriedwolf629-sudo/cloudvault/releases/latest) · [Live Preview](https://worriedwolf629-sudo.github.io/cloudvault/) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)
 
 > **Disclaimer:** CloudVault is a personal backup utility built on official APIs (**TDLib** and **Google Drive API v3**). Neither Telegram nor Google guarantees unlimited free backup storage. Always keep a separate copy of irreplaceable memories (3-2-1 backup rule).
 
