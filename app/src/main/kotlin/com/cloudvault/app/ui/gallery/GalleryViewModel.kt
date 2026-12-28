@@ -15,8 +15,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.dao.FileRecordDao
+import com.cloudvault.app.data.local.dao.FolderCountRow
 import com.cloudvault.app.data.local.dao.ScreenshotIndexDao
 import com.cloudvault.app.data.local.dao.SyncQueueDao
+import com.cloudvault.app.data.media.AudioId3Metadata
+import com.cloudvault.app.data.media.RichPreviewCacheManager
+import com.cloudvault.app.domain.gallery.AudioFilterPill
+import com.cloudvault.app.domain.gallery.AudioSortMode
 import com.cloudvault.app.domain.screenshots.ScreenshotCategory
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
@@ -127,6 +132,7 @@ class GalleryViewModel @Inject constructor(
     private val uploadScheduler: UploadScheduler,
     private val backendRegistry: BackendRegistry,
     private val thumbnailCacheManager: ThumbnailCacheManager,
+    private val richPreviewCacheManager: RichPreviewCacheManager,
     private val mediaPlaybackResolver: MediaPlaybackResolver,
     private val audioPlayerController: AudioPlayerController,
     private val mediaStoreObserverManager: MediaStoreObserverManager,
@@ -177,11 +183,19 @@ class GalleryViewModel @Inject constructor(
     private val _albumSortMode = MutableStateFlow(AlbumSortMode.MOST_ITEMS)
     private val _activeAlbum = MutableStateFlow<AlbumCardModel?>(null)
     private val _filesFilter = MutableStateFlow(FileCategoryFilter.ALL)
+    private val _filesFolder = MutableStateFlow<String?>(null)
+    val filesFolder: StateFlow<String?> = _filesFolder.asStateFlow()
     private val _filesSortMode = MutableStateFlow(FileSortMode.DATE_DESC)
     private val _filesSearchInput = MutableStateFlow("")
     private val _screenshotSubFilter = MutableStateFlow(ScreenshotSubFilter.ALL)
     private val _pagedFiles = MutableStateFlow(PagedFilesUiState())
     val pagedFilesState: StateFlow<PagedFilesUiState> = _pagedFiles.asStateFlow()
+
+    val documentFolders: StateFlow<List<FolderCountRow>> = fileRecordDao.observeDocumentFolders()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val audioFolders: StateFlow<List<FolderCountRow>> = fileRecordDao.observeAudioFolders()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val searchQuery: StateFlow<String> = _filesSearchInput.asStateFlow()
 
@@ -229,11 +243,16 @@ class GalleryViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 _filesFilter,
+                _filesFolder,
                 _filesSortMode,
                 _filesSearchInput.debounce(150L),
-            ) { filter, sort, search -> Triple(filter, sort, search) }
-                .collect { (filter, sort, search) ->
-                    loadFilesPageInternal(filter = filter, sort = sort, search = search, append = false)
+            ) { filter, folder, sort, search -> listOf(filter, folder, sort, search) }
+                .collect { tuple ->
+                    val filter = tuple[0] as FileCategoryFilter
+                    val folder = tuple[1] as String?
+                    val sort = tuple[2] as FileSortMode
+                    val search = tuple[3] as String
+                    loadFilesPageInternal(filter = filter, folder = folder, sort = sort, search = search, append = false)
                 }
         }
         // Indexed paginated query for Album Detail / Screenshot Organizer
@@ -259,6 +278,10 @@ class GalleryViewModel @Inject constructor(
 
     fun setFilesFilter(filter: FileCategoryFilter) {
         _filesFilter.value = filter
+    }
+
+    fun setFilesFolder(folder: String?) {
+        _filesFolder.value = folder
     }
 
     fun setFilesSortMode(mode: FileSortMode) {
@@ -288,6 +311,7 @@ class GalleryViewModel @Inject constructor(
         viewModelScope.launch {
             loadFilesPageInternal(
                 filter = _filesFilter.value,
+                folder = _filesFolder.value,
                 sort = _filesSortMode.value,
                 search = _filesSearchInput.value,
                 append = true,
@@ -311,6 +335,7 @@ class GalleryViewModel @Inject constructor(
 
     private suspend fun loadFilesPageInternal(
         filter: FileCategoryFilter,
+        folder: String?,
         sort: FileSortMode,
         search: String,
         append: Boolean,
@@ -319,17 +344,20 @@ class GalleryViewModel @Inject constructor(
         if (append) {
             _pagedFiles.value = _pagedFiles.value.copy(isLoadingMore = true)
         }
+        val buckets = folder?.let { listOf(it) }
         val (pageItems, total) = withContext(Dispatchers.IO) {
             val q = AlbumGrouping.buildPagedQuery(
                 filter = filter,
                 sortMode = sort,
                 searchQuery = search,
+                rawBucketNames = buckets,
                 limit = PAGE_SIZE,
                 offset = existing.size,
             )
             val c = AlbumGrouping.buildCountQuery(
                 filter = filter,
                 searchQuery = search,
+                rawBucketNames = buckets,
             )
             fileRecordDao.queryRaw(q) to fileRecordDao.countRaw(c)
         }
@@ -436,10 +464,68 @@ class GalleryViewModel @Inject constructor(
 
     fun refreshPagedLists() {
         viewModelScope.launch {
-            loadFilesPageInternal(_filesFilter.value, _filesSortMode.value, _filesSearchInput.value, append = false)
+            loadFilesPageInternal(_filesFilter.value, _filesFolder.value, _filesSortMode.value, _filesSearchInput.value, append = false)
             _activeAlbum.value?.let { loadAlbumPageInternal(it, _filesSortMode.value, _screenshotSubFilter.value, append = false) }
         }
     }
+
+    fun openExternalWithSystemApp(record: FileRecordEntity) {
+        viewModelScope.launch {
+            _fileActionMessage.value = "Opening ${record.fileName}..."
+            when (val resolved = mediaPlaybackResolver.resolveForPlayback(record)) {
+                is ResolvedMediaSource.Error -> _fileActionMessage.value = resolved.message
+                is ResolvedMediaSource.Ready -> {
+                    val uri = toShareableUri(resolved.uri)
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, record.mimeType.ifBlank { "*/*" })
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching {
+                        context.startActivity(Intent.createChooser(intent, "Open with"))
+                        _fileActionMessage.value = null
+                    }.onFailure {
+                        _fileActionMessage.value = "No app installed to open ${record.fileName}"
+                    }
+                }
+            }
+        }
+    }
+
+    fun renameRecord(record: FileRecordEntity, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { fileRecordDao.renameFile(record.id, clean) }
+            _fileActionMessage.value = "Renamed to $clean"
+            refreshPagedLists()
+        }
+    }
+
+    fun playAudioTracks(tracks: List<FileRecordEntity>, startIndex: Int) {
+        audioPlayerController.playQueue(tracks, startIndex)
+    }
+
+    fun playNextAudio(track: FileRecordEntity) {
+        audioPlayerController.playNext(track)
+        _fileActionMessage.value = "Playing next: ${track.fileName}"
+    }
+
+    fun addAudioToQueue(track: FileRecordEntity) {
+        audioPlayerController.addToQueue(track)
+        _fileActionMessage.value = "Added to Up Next: ${track.fileName}"
+    }
+
+    suspend fun loadPdfPreview(record: FileRecordEntity): File? =
+        richPreviewCacheManager.getOrRenderPdfPage1(record)
+
+    suspend fun loadAudioArtAndTags(record: FileRecordEntity): Pair<File?, AudioId3Metadata> =
+        richPreviewCacheManager.getOrExtractAudioArtAndTags(record)
+
+    fun peekPreviewFile(record: FileRecordEntity): File? =
+        richPreviewCacheManager.peekCachedPreviewFile(record)
+
+    fun peekAudioTags(record: FileRecordEntity): AudioId3Metadata? =
+        richPreviewCacheManager.peekId3(record)
 
     fun sourceBadgeFor(record: FileRecordEntity): String {
         val acc = record.targetAccountId?.let { uiState.value.accountsById[it] }

@@ -21,6 +21,12 @@ data class AlbumBucketRow(
     val coverId: Long,
 )
 
+data class FolderCountRow(
+    val folderName: String,
+    val itemCount: Int,
+    val latestAddedSeconds: Long,
+)
+
 @Dao
 interface FileRecordDao {
     @Query("SELECT * FROM file_records ORDER BY dateAddedSeconds DESC, id DESC")
@@ -195,6 +201,35 @@ interface FileRecordDao {
 
     @Query("SELECT id FROM file_records WHERE status = 'UPLOADED' AND localDeleted = 1 ORDER BY dateAddedSeconds DESC LIMIT 1")
     suspend fun getLatestCloudOnlyCoverId(): Long?
+
+    @Query("UPDATE file_records SET fileName = :newFileName, updatedAtMillis = :updatedAt WHERE id = :id")
+    suspend fun renameFile(id: Long, newFileName: String, updatedAt: Long = System.currentTimeMillis())
+
+    @Query(
+        """
+        SELECT COALESCE(NULLIF(TRIM(bucketName), ''), 'Other') AS folderName,
+               COUNT(*) AS itemCount,
+               COALESCE(MAX(dateAddedSeconds), 0) AS latestAddedSeconds
+        FROM file_records
+        WHERE category = 'DOCUMENT'
+        GROUP BY folderName
+        ORDER BY itemCount DESC, latestAddedSeconds DESC
+        """,
+    )
+    fun observeDocumentFolders(): Flow<List<FolderCountRow>>
+
+    @Query(
+        """
+        SELECT COALESCE(NULLIF(TRIM(bucketName), ''), 'Other') AS folderName,
+               COUNT(*) AS itemCount,
+               COALESCE(MAX(dateAddedSeconds), 0) AS latestAddedSeconds
+        FROM file_records
+        WHERE category = 'AUDIO'
+        GROUP BY folderName
+        ORDER BY itemCount DESC, latestAddedSeconds DESC
+        """,
+    )
+    fun observeAudioFolders(): Flow<List<FolderCountRow>>
 
     @RawQuery(observedEntities = [FileRecordEntity::class])
     suspend fun queryRaw(query: SupportSQLiteQuery): List<FileRecordEntity>

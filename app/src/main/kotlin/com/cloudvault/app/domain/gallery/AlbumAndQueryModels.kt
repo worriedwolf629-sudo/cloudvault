@@ -11,8 +11,7 @@ enum class FileCategoryFilter(val label: String) {
     DOCX("DOCX"),
     XLSX("XLSX"),
     ZIP("ZIP"),
-    VIDEO("Video"),
-    AUDIO("Music"),
+    TXT("TXT"),
     OTHER("Other"),
 }
 
@@ -255,14 +254,16 @@ object AlbumGrouping {
         val args = mutableListOf<Any>()
 
         when (filter) {
-            FileCategoryFilter.ALL -> Unit
+            FileCategoryFilter.ALL -> {
+                // Default Files view strictly shows documents/archives (no stray gallery JPG/WEBP clutter)
+                clauses += "category = 'DOCUMENT'"
+            }
             FileCategoryFilter.PDF -> clauses += "LOWER(fileName) LIKE '%.pdf'"
             FileCategoryFilter.PPT -> clauses += "(LOWER(fileName) LIKE '%.ppt' OR LOWER(fileName) LIKE '%.pptx' OR LOWER(fileName) LIKE '%.odp')"
             FileCategoryFilter.DOCX -> clauses += "(LOWER(fileName) LIKE '%.doc' OR LOWER(fileName) LIKE '%.docx' OR LOWER(fileName) LIKE '%.odt')"
             FileCategoryFilter.XLSX -> clauses += "(LOWER(fileName) LIKE '%.xls' OR LOWER(fileName) LIKE '%.xlsx' OR LOWER(fileName) LIKE '%.csv' OR LOWER(fileName) LIKE '%.ods')"
             FileCategoryFilter.ZIP -> clauses += "(LOWER(fileName) LIKE '%.zip' OR LOWER(fileName) LIKE '%.rar' OR LOWER(fileName) LIKE '%.7z' OR LOWER(fileName) LIKE '%.tar' OR LOWER(fileName) LIKE '%.gz')"
-            FileCategoryFilter.VIDEO -> clauses += "category = 'VIDEO'"
-            FileCategoryFilter.AUDIO -> clauses += "category = 'AUDIO'"
+            FileCategoryFilter.TXT -> clauses += "(LOWER(fileName) LIKE '%.txt' OR LOWER(fileName) LIKE '%.md' OR LOWER(fileName) LIKE '%.json' OR LOWER(fileName) LIKE '%.xml')"
             FileCategoryFilter.OTHER -> clauses += """
                 category = 'DOCUMENT'
                 AND LOWER(fileName) NOT LIKE '%.pdf'
@@ -270,6 +271,7 @@ object AlbumGrouping {
                 AND LOWER(fileName) NOT LIKE '%.doc' AND LOWER(fileName) NOT LIKE '%.docx' AND LOWER(fileName) NOT LIKE '%.odt'
                 AND LOWER(fileName) NOT LIKE '%.xls' AND LOWER(fileName) NOT LIKE '%.xlsx' AND LOWER(fileName) NOT LIKE '%.csv' AND LOWER(fileName) NOT LIKE '%.ods'
                 AND LOWER(fileName) NOT LIKE '%.zip' AND LOWER(fileName) NOT LIKE '%.rar' AND LOWER(fileName) NOT LIKE '%.7z' AND LOWER(fileName) NOT LIKE '%.tar' AND LOWER(fileName) NOT LIKE '%.gz'
+                AND LOWER(fileName) NOT LIKE '%.txt' AND LOWER(fileName) NOT LIKE '%.md'
             """.trimIndent().replace('\n', ' ')
         }
 

@@ -189,6 +189,9 @@ private class InMemoryFileRecordDao : FileRecordDao {
     override fun observeCountByCategory(category: MediaCategory) = rows.map { list -> list.count { it.category == category } }
     override suspend fun getByIds(ids: List<Long>) = rows.value.filter { it.id in ids }
     override suspend fun getAllImages(): List<FileRecordEntity> = rows.value.filter { it.category == MediaCategory.IMAGE }
+    override suspend fun renameFile(id: Long, newFileName: String, updatedAt: Long) {}
+    override fun observeDocumentFolders() = rows.map { emptyList<com.cloudvault.app.data.local.dao.FolderCountRow>() }
+    override fun observeAudioFolders() = rows.map { emptyList<com.cloudvault.app.data.local.dao.FolderCountRow>() }
     override fun observeAlbumBuckets() = rows.map { emptyList<com.cloudvault.app.data.local.dao.AlbumBucketRow>() }
     override fun observeCloudOnlyCount() = rows.map { 0 }
     override suspend fun getLatestCloudOnlyCoverId(): Long? = null

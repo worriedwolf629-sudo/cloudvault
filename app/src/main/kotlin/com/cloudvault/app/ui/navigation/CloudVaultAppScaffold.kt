@@ -1,12 +1,16 @@
 package com.cloudvault.app.ui.navigation
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Close
@@ -34,13 +38,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.cloudvault.app.domain.gallery.MediaRowFormatting
 import com.cloudvault.app.playback.AudioPlaybackState
 import com.cloudvault.app.playback.AudioPlayerController
 import com.cloudvault.app.ui.dashboard.DashboardScreen
@@ -57,8 +65,14 @@ class MiniPlayerViewModel @Inject constructor(
 ) : ViewModel() {
     val state: StateFlow<AudioPlaybackState> = audioPlayerController.state
     fun togglePlayPause() = audioPlayerController.togglePlayPause()
+    fun seekTo(posMs: Long) = audioPlayerController.seekTo(posMs)
     fun skipNext() = audioPlayerController.skipNext()
     fun skipPrevious() = audioPlayerController.skipPrevious()
+    fun toggleShuffle() = audioPlayerController.toggleShuffle()
+    fun cycleRepeat() = audioPlayerController.cycleRepeatMode()
+    fun setSpeed(speed: Float) = audioPlayerController.setPlaybackSpeed(speed)
+    fun setSleep(mins: Int?) = audioPlayerController.setSleepTimer(mins)
+    fun playQueueAt(idx: Int) = audioPlayerController.playQueueAt(idx)
     fun dismiss() = audioPlayerController.stopAndDismiss()
 }
 
@@ -70,19 +84,39 @@ fun CloudVaultAppScaffold(
     var currentDestination by rememberSaveable { mutableStateOf(AppDestination.GALLERY) }
     var dashboardTab by rememberSaveable { mutableIntStateOf(0) }
     var hideBottomNavForSelection by rememberSaveable { mutableStateOf(false) }
+    var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     val audioState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
+
+    if (showNowPlaying && audioState.currentTrack != null) {
+        NowPlayingSheetDialog(
+            state = audioState,
+            onDismiss = { showNowPlaying = false },
+            onTogglePlayPause = miniPlayerViewModel::togglePlayPause,
+            onSeek = miniPlayerViewModel::seekTo,
+            onSkipPrevious = miniPlayerViewModel::skipPrevious,
+            onSkipNext = miniPlayerViewModel::skipNext,
+            onToggleShuffle = miniPlayerViewModel::toggleShuffle,
+            onCycleRepeat = miniPlayerViewModel::cycleRepeat,
+            onSelectSpeed = miniPlayerViewModel::setSpeed,
+            onSelectSleep = miniPlayerViewModel::setSleep,
+            onPlayQueueAt = miniPlayerViewModel::playQueueAt,
+            onStopAndClose = miniPlayerViewModel::dismiss,
+        )
+    }
 
     Scaffold(
         modifier = modifier,
         containerColor = Color.Transparent,
         bottomBar = {
             Column {
-                // Solid persistent mini-player bar visible across all tabs
+                // Solid persistent mini-player bar with album art, tap to expand Now Playing
                 audioState.currentTrack?.let { track ->
                     Surface(
                         color = Color(0xFF1D241B),
                         tonalElevation = 0.dp,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showNowPlaying = true },
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             val duration = audioState.durationMs.coerceAtLeast(1L)
@@ -94,29 +128,46 @@ fun CloudVaultAppScaffold(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AudioFile,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Text(
-                                    text = track.fileName,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFF8F6EF),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                IconButton(onClick = miniPlayerViewModel::skipPrevious, modifier = Modifier.size(34.dp)) {
-                                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color(0xFFF8F6EF))
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF131711)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (audioState.currentArtPath != null) {
+                                        AsyncImage(
+                                            model = audioState.currentArtPath,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Icon(Icons.Rounded.AudioFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                    }
                                 }
-                                IconButton(onClick = miniPlayerViewModel::togglePlayPause, modifier = Modifier.size(34.dp)) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = audioState.currentTitle ?: MediaRowFormatting.cleanTrackTitle(track.fileName),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFF8F6EF),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = audioState.currentArtist ?: track.bucketName ?: "Tap to expand",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFBDC3B5),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(onClick = miniPlayerViewModel::togglePlayPause, modifier = Modifier.size(36.dp)) {
                                     Icon(
                                         imageVector = if (audioState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         contentDescription = if (audioState.isPlaying) "Pause" else "Play",

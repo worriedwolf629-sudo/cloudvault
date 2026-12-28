@@ -141,6 +141,9 @@ fun GalleryScreen(
     val albumDetailState by viewModel.albumDetailState.collectAsStateWithLifecycle()
     val pagedFilesState by viewModel.pagedFilesState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val filesFolder by viewModel.filesFolder.collectAsStateWithLifecycle()
+    val documentFolders by viewModel.documentFolders.collectAsStateWithLifecycle()
+    val audioFolders by viewModel.audioFolders.collectAsStateWithLifecycle()
     val audioPlayback by viewModel.audioPlayback.collectAsStateWithLifecycle()
     val viewerState by viewModel.viewerState.collectAsStateWithLifecycle()
     val fileMessage by viewModel.fileActionMessage.collectAsStateWithLifecycle()
@@ -629,28 +632,48 @@ fun GalleryScreen(
                 onOpenClassificationSettings = onNavigateToSettings,
                 modifier = Modifier.weight(1f),
             )
-            2 -> AudioLibraryTab(
+            2 -> UpgradedMusicTab(
                 tracks = state.audioItems,
+                folders = audioFolders,
                 playback = audioPlayback,
-                onPlayTrack = viewModel::playAudioTrack,
+                selectionController = viewModel.selectionController,
+                selectedIds = selectedIds,
+                onVisibleIdsChange = { activeTabVisibleIds = it },
+                sourceBadgeFor = viewModel::sourceBadgeFor,
+                onPlayTracks = viewModel::playAudioTracks,
+                onPlayNext = viewModel::playNextAudio,
+                onAddToQueue = viewModel::addAudioToQueue,
+                onOpenExternal = viewModel::openExternalWithSystemApp,
                 onUploadTrack = { track -> uploadTargetRecord = track },
+                onShareTrack = { track -> viewModel.shareSelected(setOf(track.id)) },
                 onDeleteTrack = { track -> deleteConfirmRecord = track },
+                loadAudioArtAndTags = viewModel::loadAudioArtAndTags,
+                peekPreviewFile = viewModel::peekPreviewFile,
+                peekAudioTags = viewModel::peekAudioTags,
                 modifier = Modifier.weight(1f),
             )
-            3 -> PagedDocumentsAndFilesTab(
+            3 -> UpgradedFilesTab(
                 state = pagedFilesState,
+                folders = documentFolders,
+                selectedFolder = filesFolder,
                 searchQuery = searchQuery,
                 selectionController = viewModel.selectionController,
                 selectedIds = selectedIds,
                 onVisibleIdsChange = { activeTabVisibleIds = it },
                 sourceBadgeFor = viewModel::sourceBadgeFor,
+                onFolderSelect = viewModel::setFilesFolder,
                 onSearchChange = viewModel::setFilesSearchQuery,
                 onFilterChange = viewModel::setFilesFilter,
                 onSortChange = viewModel::setFilesSortMode,
                 onLoadMore = viewModel::loadNextFilesPage,
                 onOpenRecord = viewModel::openAnyRecord,
+                onOpenExternal = viewModel::openExternalWithSystemApp,
                 onUploadRecord = { record -> uploadTargetRecord = record },
+                onShareRecord = { record -> viewModel.shareSelected(setOf(record.id)) },
+                onRenameRecord = viewModel::renameRecord,
                 onDeleteRecord = { record -> deleteConfirmRecord = record },
+                loadPdfPreview = viewModel::loadPdfPreview,
+                peekPreviewFile = viewModel::peekPreviewFile,
                 modifier = Modifier.weight(1f),
             )
         }
