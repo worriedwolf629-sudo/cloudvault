@@ -69,6 +69,7 @@ fun CloudVaultAppScaffold(
 ) {
     var currentDestination by rememberSaveable { mutableStateOf(AppDestination.GALLERY) }
     var dashboardTab by rememberSaveable { mutableIntStateOf(0) }
+    var hideBottomNavForSelection by rememberSaveable { mutableStateOf(false) }
     val audioState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -132,30 +133,32 @@ fun CloudVaultAppScaffold(
                         }
                     }
                 }
-                NavigationBar(
-                    containerColor = Color(0xFF131711),
-                    tonalElevation = 0.dp,
-                ) {
-                    AppDestination.entries.forEach { destination ->
-                        val selected = destination == currentDestination
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { currentDestination = destination },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                                    contentDescription = destination.label,
-                                )
-                            },
-                            label = { Text(destination.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                unselectedIconColor = Color(0xCCF5F3EC),
-                                unselectedTextColor = Color(0xCCF5F3EC),
-                            ),
-                        )
+                if (!hideBottomNavForSelection || currentDestination != AppDestination.GALLERY) {
+                    NavigationBar(
+                        containerColor = Color(0xFF131711),
+                        tonalElevation = 0.dp,
+                    ) {
+                        AppDestination.entries.forEach { destination ->
+                            val selected = destination == currentDestination
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { currentDestination = destination },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
+                                        contentDescription = destination.label,
+                                    )
+                                },
+                                label = { Text(destination.label) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = Color(0xCCF5F3EC),
+                                    unselectedTextColor = Color(0xCCF5F3EC),
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -165,6 +168,7 @@ fun CloudVaultAppScaffold(
             AppDestination.GALLERY -> GalleryScreen(
                 modifier = Modifier.padding(innerPadding),
                 onNavigateToSettings = { currentDestination = AppDestination.SETTINGS },
+                onSelectionModeChange = { hideBottomNavForSelection = it },
             )
             AppDestination.DASHBOARD -> Column(
                 modifier = Modifier

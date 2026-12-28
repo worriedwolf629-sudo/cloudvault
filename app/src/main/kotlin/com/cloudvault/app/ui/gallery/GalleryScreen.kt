@@ -2,6 +2,7 @@ package com.cloudvault.app.ui.gallery
 
 import android.app.Activity
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -60,6 +61,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -112,6 +115,7 @@ import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.MediaCategory
+import com.cloudvault.app.domain.screenshots.ScreenshotCategory
 import com.cloudvault.app.playback.AudioPlaybackState
 import com.cloudvault.app.util.PermissionHelper
 
@@ -129,6 +133,7 @@ private enum class FileFilter(val label: String) {
 fun GalleryScreen(
     modifier: Modifier = Modifier,
     onNavigateToSettings: () -> Unit = {},
+    onSelectionModeChange: (Boolean) -> Unit = {},
     viewModel: GalleryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -140,6 +145,9 @@ fun GalleryScreen(
     val viewerState by viewModel.viewerState.collectAsStateWithLifecycle()
     val fileMessage by viewModel.fileActionMessage.collectAsStateWithLifecycle()
     val pendingDeleteConsent by viewModel.pendingDeleteConsent.collectAsStateWithLifecycle()
+    val pendingBatchDeleteConsent by viewModel.pendingBatchDeleteConsent.collectAsStateWithLifecycle()
+    val selectedIds by viewModel.selectionController.selectedIds.collectAsStateWithLifecycle()
+    val isSelectionMode = selectedIds.isNotEmpty()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -148,6 +156,38 @@ fun GalleryScreen(
     var uploadTargetRecord by remember { mutableStateOf<FileRecordEntity?>(null) }
     var deleteConfirmRecord by remember { mutableStateOf<FileRecordEntity?>(null) }
     var activeDeleteConsent by remember { mutableStateOf<PendingSingleDelete?>(null) }
+    var activeBatchDeleteConsent by remember { mutableStateOf<PendingBatchDelete?>(null) }
+    var showBatchSyncDialog by remember { mutableStateOf(false) }
+    var showBatchDeleteDialog by remember { mutableStateOf(false) }
+    var showBatchMoreMenu by remember { mutableStateOf(false) }
+    var activeTabVisibleIds by remember { mutableStateOf<List<Long>>(emptyList()) }
+
+    val inScreenshotsOrganizer = selectedTab == 1 && albumDetailState.activeAlbum?.isScreenshots == true
+    val currentViewAllIds = remember(selectedTab, state.visualItems, activeTabVisibleIds) {
+        if (selectedTab == 0) state.visualItems.map { it.id } else activeTabVisibleIds
+    }
+
+    LaunchedEffect(isSelectionMode) { onSelectionModeChange(isSelectionMode) }
+    LaunchedEffect(selectedTab) { viewModel.selectionController.clear() }
+    BackHandler(enabled = isSelectionMode) { viewModel.selectionController.clear() }
+
+    val batchDeleteLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val pending = activeBatchDeleteConsent
+        activeBatchDeleteConsent = null
+        if (pending != null) {
+            viewModel.onBatchDeleteConsentResult(pending, result.resultCode == Activity.RESULT_OK)
+        }
+    }
+
+    LaunchedEffect(pendingBatchDeleteConsent) {
+        val pending = pendingBatchDeleteConsent ?: return@LaunchedEffect
+        activeBatchDeleteConsent = pending
+        batchDeleteLauncher.launch(
+            IntentSenderRequest.Builder(pending.pendingIntent.intentSender).build(),
+        )
+    }
 
     val singleDeleteLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
@@ -305,46 +345,141 @@ fun GalleryScreen(
         )
     }
 
+    if (showBatchSyncDialog) {
+        AlertDialog(
+            onDismissRequest = { showBatchSyncDialog = false },
+            title = { Text(if (inScreenshotsOrganizer) "Move or Sync ${selectedIds.size} Screenshot(s)" else "Sync ${selectedIds.size} Item(s)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (inScreenshotsOrganizer) {
+                        Text("Move to division:", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ScreenshotCategory.entries.forEach { cat ->
+                                OutlinedButton(onClick = {
+                                    viewModel.batchRecategorizeScreenshots(selectedIds, cat)
+                                    showBatchSyncDialog = false
+                                }) { Text(cat.label) }
+                            }
+                        }
+                    }
+                    Text("Upload to cloud:", style = MaterialTheme.typography.labelLarge)
+                    Button(
+                        onClick = {
+                            viewModel.batchQueueSelected(selectedIds, BackendType.GOOGLE_DRIVE)
+                            showBatchSyncDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Google Drive Pool") }
+                    Button(
+                        onClick = {
+                            viewModel.batchQueueSelected(selectedIds, BackendType.TELEGRAM)
+                            showBatchSyncDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Telegram Vault (Encrypted)") }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.batchQueueSelected(selectedIds, null)
+                            showBatchSyncDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Auto Router") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBatchSyncDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showBatchDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showBatchDeleteDialog = false },
+            title = { Text("Delete ${selectedIds.size} item${if (selectedIds.size == 1) "" else "s"}?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Choose how to remove the selected items. Cloud-backed items stay safe if you pick Local Only.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(
+                        onClick = {
+                            viewModel.requestBatchDelete(selectedIds, deletePhone = true, deleteCloud = false)
+                            showBatchDeleteDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Delete Local Only (Keep Backed Up)") }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.requestBatchDelete(selectedIds, deletePhone = false, deleteCloud = true)
+                            showBatchDeleteDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Delete from Cloud Only") }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.requestBatchDelete(selectedIds, deletePhone = true, deleteCloud = true)
+                            showBatchDeleteDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Delete Both (Cloud + Phone)", color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBatchDeleteDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column {
-                Text(
-                    text = "CLOUDVAULT",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "Gallery",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFF8F6EF),
-                )
-            }
+        if (isSelectionMode) {
+            SelectionTopBar(
+                selectedCount = selectedIds.size,
+                totalCount = currentViewAllIds.size,
+                onToggleAll = { viewModel.selectionController.toggleAll(currentViewAllIds) },
+                onClose = { viewModel.selectionController.clear() },
+            )
+        } else {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedButton(onClick = {
-                    if (!PermissionHelper.hasMediaPermissions(context)) {
-                        permissionLauncher.launch(PermissionHelper.allRuntimePermissions().toTypedArray())
-                    } else {
-                        hasMediaPerm = true
-                        viewModel.scanNow()
-                    }
-                }) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("  Scan")
+                Column {
+                    Text(
+                        text = "CLOUDVAULT",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Gallery",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFF8F6EF),
+                    )
                 }
-                Button(onClick = { pickFilesLauncher.launch(arrayOf("*/*")) }) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("  Pick File")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(onClick = {
+                        if (!PermissionHelper.hasMediaPermissions(context)) {
+                            permissionLauncher.launch(PermissionHelper.allRuntimePermissions().toTypedArray())
+                        } else {
+                            hasMediaPerm = true
+                            viewModel.scanNow()
+                        }
+                    }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("  Scan")
+                    }
+                    Button(onClick = { pickFilesLauncher.launch(arrayOf("*/*")) }) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("  Pick File")
+                    }
                 }
             }
         }
@@ -465,17 +600,25 @@ fun GalleryScreen(
                 groups = state.visualGroups,
                 grouping = state.timelineGrouping,
                 onGroupingChange = viewModel::setTimelineGrouping,
+                selectionController = viewModel.selectionController,
+                selectedIds = selectedIds,
                 viewModel = viewModel,
                 modifier = Modifier.weight(1f),
             )
             1 -> AlbumsTab(
                 state = albumsState,
                 detailState = albumDetailState,
+                selectionController = viewModel.selectionController,
+                selectedIds = selectedIds,
+                onActiveVisibleIdsChange = { activeTabVisibleIds = it },
                 sourceBadgeFor = viewModel::sourceBadgeFor,
                 onAlbumSortChange = viewModel::setAlbumSortMode,
                 onFileSortChange = viewModel::setFilesSortMode,
                 onOpenAlbum = viewModel::openAlbum,
-                onCloseAlbum = viewModel::closeAlbum,
+                onCloseAlbum = {
+                    viewModel.selectionController.clear()
+                    viewModel.closeAlbum()
+                },
                 onScreenshotSubFilterChange = viewModel::setScreenshotSubFilter,
                 onArchiveOldScreenshots = viewModel::archiveOldScreenshotsToTelegram,
                 onLoadMoreAlbumItems = viewModel::loadNextAlbumPage,
@@ -497,6 +640,9 @@ fun GalleryScreen(
             3 -> PagedDocumentsAndFilesTab(
                 state = pagedFilesState,
                 searchQuery = searchQuery,
+                selectionController = viewModel.selectionController,
+                selectedIds = selectedIds,
+                onVisibleIdsChange = { activeTabVisibleIds = it },
                 sourceBadgeFor = viewModel::sourceBadgeFor,
                 onSearchChange = viewModel::setFilesSearchQuery,
                 onFilterChange = viewModel::setFilesFilter,
@@ -507,6 +653,46 @@ fun GalleryScreen(
                 onDeleteRecord = { record -> deleteConfirmRecord = record },
                 modifier = Modifier.weight(1f),
             )
+        }
+
+        if (isSelectionMode) {
+            Box {
+                SelectionBottomBar(
+                    syncLabel = if (inScreenshotsOrganizer) "Move/Sync" else "Sync",
+                    onShare = { viewModel.shareSelected(selectedIds) },
+                    onSyncOrMove = { showBatchSyncDialog = true },
+                    onDelete = { showBatchDeleteDialog = true },
+                    onMore = { showBatchMoreMenu = true },
+                )
+                DropdownMenu(
+                    expanded = showBatchMoreMenu,
+                    onDismissRequest = { showBatchMoreMenu = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Download to Device") },
+                        onClick = {
+                            showBatchMoreMenu = false
+                            viewModel.batchDownloadSelected(selectedIds)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Select All in Current View") },
+                        onClick = {
+                            showBatchMoreMenu = false
+                            viewModel.selectionController.selectAll(currentViewAllIds)
+                        },
+                    )
+                    if (inScreenshotsOrganizer) {
+                        DropdownMenuItem(
+                            text = { Text("Copy OCR Text") },
+                            onClick = {
+                                showBatchMoreMenu = false
+                                viewModel.copyOcrTextForSelected(selectedIds)
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -569,12 +755,18 @@ private fun PhotoVideoGrid(
     groups: List<GalleryDateGroup>,
     grouping: String,
     onGroupingChange: (String) -> Unit,
+    selectionController: SelectionController,
+    selectedIds: Set<Long>,
     viewModel: GalleryViewModel,
     modifier: Modifier = Modifier,
 ) {
     val gridState = rememberLazyGridState()
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val isSelectionMode = selectedIds.isNotEmpty()
+    val orderedVisualIds = remember(groups) {
+        groups.flatMap { group -> group.items.map { it.id } }
+    }
 
     val (flatLabels, monthAnchors) = remember(groups) {
         val labels = ArrayList<String>(groups.sumOf { it.items.size + 1 })
@@ -699,26 +891,46 @@ private fun PhotoVideoGrid(
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Adaptive(minSize = 110.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .dragSelectGrid(gridState, orderedVisualIds, selectionController),
                 contentPadding = PaddingValues(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
             groups.forEach { group ->
+                val groupIds = group.items.map { it.id }
+                val groupAllSelected = groupIds.isNotEmpty() && groupIds.all { it in selectedIds }
+                val groupSomeSelected = groupIds.any { it in selectedIds } && !groupAllSelected
                 item(
                     key = "hdr_${group.dateLabel}",
                     span = { GridItemSpan(maxLineSpan) },
                 ) {
-                    Text(
-                        text = group.dateLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (isSelectionMode) {
+                            DateHeaderCheckbox(
+                                allSelected = groupAllSelected,
+                                someSelected = groupSomeSelected,
+                                onClick = { selectionController.toggleGroup(groupIds) },
+                            )
+                        }
+                        Text(
+                            text = group.dateLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 items(group.items, key = { it.id }) { item ->
                     val context = LocalContext.current
+                    val isSelected = item.id in selectedIds
                     val thumbModel: Any = item.thumbnailPath ?: item.contentUri
                     val imageRequest = remember(item.id, thumbModel, item.sha256) {
                         ImageRequest.Builder(context)
@@ -729,12 +941,23 @@ private fun PhotoVideoGrid(
                             .crossfade(false)
                             .build()
                     }
+                    SelectableTileFrame(
+                        isSelectionMode = isSelectionMode,
+                        isSelected = isSelected,
+                        onQuickPeek = { viewModel.openMediaItem(item) },
+                    ) {
                     Box(
                         modifier = Modifier
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { viewModel.openMediaItem(item) },
+                            .clickable {
+                                if (isSelectionMode) {
+                                    selectionController.toggle(item.id)
+                                } else {
+                                    viewModel.openMediaItem(item)
+                                }
+                            },
                     ) {
                         AsyncImage(
                             model = imageRequest,
@@ -807,6 +1030,7 @@ private fun PhotoVideoGrid(
                             }
                             FileStatus.LOCAL_ONLY -> Unit
                         }
+                    }
                     }
                 }
             }

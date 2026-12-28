@@ -1,6 +1,8 @@
 package com.cloudvault.app.ui.gallery
 
 import android.app.PendingIntent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -13,7 +15,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.dao.FileRecordDao
+import com.cloudvault.app.data.local.dao.ScreenshotIndexDao
 import com.cloudvault.app.data.local.dao.SyncQueueDao
+import com.cloudvault.app.domain.screenshots.ScreenshotCategory
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.data.local.entity.SyncQueueEntity
@@ -77,6 +81,12 @@ data class PendingSingleDelete(
     val keepCloudRecord: Boolean,
 )
 
+data class PendingBatchDelete(
+    val records: List<FileRecordEntity>,
+    val pendingIntent: PendingIntent,
+    val keepCloudRecord: Boolean,
+)
+
 data class AlbumsUiState(
     val albums: List<AlbumCardModel> = emptyList(),
     val coversById: Map<Long, FileRecordEntity> = emptyMap(),
@@ -111,6 +121,7 @@ data class GalleryUiState(
 class GalleryViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val fileRecordDao: FileRecordDao,
+    private val screenshotIndexDao: ScreenshotIndexDao,
     private val backendAccountDao: BackendAccountDao,
     private val syncQueueDao: SyncQueueDao,
     private val uploadScheduler: UploadScheduler,
@@ -131,6 +142,11 @@ class GalleryViewModel @Inject constructor(
 
     private val _pendingDeleteConsent = MutableStateFlow<PendingSingleDelete?>(null)
     val pendingDeleteConsent: StateFlow<PendingSingleDelete?> = _pendingDeleteConsent.asStateFlow()
+
+    private val _pendingBatchDeleteConsent = MutableStateFlow<PendingBatchDelete?>(null)
+    val pendingBatchDeleteConsent: StateFlow<PendingBatchDelete?> = _pendingBatchDeleteConsent.asStateFlow()
+
+    val selectionController = SelectionController()
 
     val audioPlayback: StateFlow<AudioPlaybackState> = audioPlayerController.state
 
@@ -553,6 +569,247 @@ class GalleryViewModel @Inject constructor(
 
     fun clearFileMessage() {
         _fileActionMessage.value = null
+    }
+
+    fun shareSelected(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            _fileActionMessage.value = "Preparing ${ids.size} item(s) to share..."
+            val records = withContext(Dispatchers.IO) { fileRecordDao.getByIds(ids.toList()) }
+            val uris = ArrayList<Uri>(records.size)
+            var lastMime = "*/*"
+            var failed = 0
+            for (rec in records) {
+                when (val resolved = mediaPlaybackResolver.resolveForPlayback(rec)) {
+                    is ResolvedMediaSource.Ready -> {
+                        uris += toShareableUri(resolved.uri)
+                        lastMime = rec.mimeType.ifBlank { "*/*" }
+                    }
+                    is ResolvedMediaSource.Error -> failed++
+                }
+            }
+            if (uris.isEmpty()) {
+                _fileActionMessage.value = "Could not prepare selected files for sharing."
+                return@launch
+            }
+            val shareIntent = if (uris.size == 1) {
+                Intent(Intent.ACTION_SEND).apply {
+                    type = lastMime
+                    putExtra(Intent.EXTRA_STREAM, uris.first())
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            } else {
+                Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "*/*"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+            runCatching {
+                val chooser = Intent.createChooser(shareIntent, "Share ${uris.size} item(s)").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(chooser)
+                _fileActionMessage.value = if (failed > 0) "Shared ${uris.size} item(s) ($failed unavailable)." else null
+            }.onFailure {
+                _fileActionMessage.value = "Could not open Share Sheet: ${it.message}"
+            }
+        }
+    }
+
+    fun batchQueueSelected(ids: Set<Long>, backendType: BackendType?) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val (accounts, targetIds) = withContext(Dispatchers.IO) {
+                backendAccountDao.getAll() to ids.toList()
+            }
+            val matched = backendType?.let { type ->
+                accounts.firstOrNull { it.backendType == type && it.isEnabled && it.isAuthenticated }
+            }
+            val providerLabel = when (backendType) {
+                BackendType.TELEGRAM -> "TELEGRAM"
+                BackendType.GOOGLE_DRIVE -> "GDRIVE_POOL"
+                BackendType.FAKE -> "FAKE"
+                null -> "AUTO"
+            }
+            withContext(Dispatchers.IO) {
+                targetIds.chunked(500).forEach { chunk ->
+                    fileRecordDao.bulkEnqueueForUpload(
+                        ids = chunk,
+                        accountId = matched?.id,
+                        primaryProvider = if (providerLabel == "AUTO") null else providerLabel,
+                    )
+                    syncQueueDao.upsertAll(
+                        chunk.map { id ->
+                            SyncQueueEntity(assetId = id, targetProvider = providerLabel, retryCount = 0, nextRetryAt = 0L, priority = 0)
+                        },
+                    )
+                }
+            }
+            uploadScheduler.enqueueUploads(ignorePause = false)
+            selectionController.clear()
+            val label = when (backendType) {
+                BackendType.TELEGRAM -> "Telegram Vault"
+                BackendType.GOOGLE_DRIVE -> "Google Drive Pool"
+                else -> "Auto Router"
+            }
+            _fileActionMessage.value = "Queued ${targetIds.size} item(s) for $label!"
+            refreshPagedLists()
+        }
+    }
+
+    fun batchDownloadSelected(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            _fileActionMessage.value = "Downloading ${ids.size} item(s) to device cache..."
+            val records = withContext(Dispatchers.IO) { fileRecordDao.getByIds(ids.toList()) }
+            var readyCount = 0
+            var failCount = 0
+            for (rec in records) {
+                when (mediaPlaybackResolver.resolveForPlayback(rec)) {
+                    is ResolvedMediaSource.Ready -> readyCount++
+                    is ResolvedMediaSource.Error -> failCount++
+                }
+            }
+            selectionController.clear()
+            _fileActionMessage.value = if (failCount > 0) {
+                "Cached $readyCount item(s) locally ($failCount unavailable)."
+            } else {
+                "All $readyCount item(s) ready locally on device!"
+            }
+        }
+    }
+
+    fun batchRecategorizeScreenshots(ids: Set<Long>, category: ScreenshotCategory) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                ids.forEach { id ->
+                    screenshotIndexDao.updateCategory(id, category.id, manualOverride = true)
+                }
+            }
+            selectionController.clear()
+            _fileActionMessage.value = "Moved ${ids.size} screenshot(s) to ${category.label}."
+        }
+    }
+
+    fun copyOcrTextForSelected(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val combined = withContext(Dispatchers.IO) {
+                ids.mapNotNull { id ->
+                    screenshotIndexDao.getJoinedById(id)?.ocrText?.takeIf { it.isNotBlank() }
+                }.joinToString("\n\n---\n\n")
+            }
+            if (combined.isBlank()) {
+                _fileActionMessage.value = "No text found in selected screenshots yet."
+            } else {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Screenshots Text", combined))
+                _fileActionMessage.value = "Copied extracted text from selected screenshots."
+            }
+        }
+    }
+
+    fun requestBatchDelete(ids: Set<Long>, deletePhone: Boolean, deleteCloud: Boolean) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val records = withContext(Dispatchers.IO) { fileRecordDao.getByIds(ids.toList()) }
+            if (records.isEmpty()) return@launch
+            var cloudFailed = 0
+            val eligibleForPhone = mutableListOf<FileRecordEntity>()
+            val cloudOnlyDeleted = mutableListOf<Long>()
+
+            if (deleteCloud) {
+                for (rec in records) {
+                    if (rec.status == FileStatus.UPLOADED && !rec.remoteId.isNullOrBlank()) {
+                        val acc = rec.targetAccountId?.let { backendAccountDao.getById(it) }
+                        val backend = acc?.let { backendRegistry.getOrNull(it.backendType) }
+                        if (acc == null || backend == null) {
+                            cloudFailed++
+                            continue
+                        }
+                        val res = backend.delete(acc, rec.remoteId, rec.remoteMetadata)
+                        if (res.isFailure) {
+                            cloudFailed++
+                            continue
+                        }
+                        val delta = (rec.remoteSizeBytes ?: rec.sizeBytes).coerceAtLeast(0L)
+                        runCatching {
+                            backendAccountDao.update(
+                                acc.copy(
+                                    appUsedBytes = (acc.appUsedBytes - delta).coerceAtLeast(0L),
+                                    usedBytes = (acc.usedBytes - delta).coerceAtLeast(0L),
+                                ),
+                            )
+                        }
+                    }
+                    if (deletePhone) {
+                        if (rec.localDeleted) {
+                            cloudOnlyDeleted += rec.id
+                        } else {
+                            eligibleForPhone += rec
+                        }
+                    } else if (rec.localDeleted) {
+                        cloudOnlyDeleted += rec.id
+                    } else {
+                        // Cloud-only delete while keeping phone copy -> clear remote link, keep LOCAL_ONLY
+                        fileRecordDao.removeFromQueue(rec.id)
+                    }
+                }
+                withContext(Dispatchers.IO) {
+                    cloudOnlyDeleted.forEach { fileRecordDao.deleteById(it) }
+                }
+            } else if (deletePhone) {
+                eligibleForPhone += records.filter { !it.localDeleted }
+            }
+
+            selectionController.clear()
+            if (deletePhone && eligibleForPhone.isNotEmpty()) {
+                when (
+                    val outcome = mediaStoreDeleteHelper.requestBatchDeleteFromGallery(
+                        records = eligibleForPhone,
+                        keepCloudRecord = !deleteCloud,
+                    )
+                ) {
+                    is MediaStoreDeleteOutcome.NeedsUserConsent -> {
+                        _pendingBatchDeleteConsent.value = PendingBatchDelete(
+                            records = outcome.recordsPendingDeletion,
+                            pendingIntent = outcome.pendingIntent,
+                            keepCloudRecord = !deleteCloud,
+                        )
+                    }
+                    is MediaStoreDeleteOutcome.Completed -> {
+                        _fileActionMessage.value = "Deleted ${outcome.deletedCount} item(s)${if (cloudFailed > 0) " ($cloudFailed cloud failed — kept safe)" else ""}."
+                        refreshPagedLists()
+                    }
+                }
+            } else {
+                _fileActionMessage.value = when {
+                    cloudFailed > 0 -> "Done ($cloudFailed cloud delete(s) failed — local copy kept safe)."
+                    deleteCloud && !deletePhone -> "Removed cloud backups for selected items."
+                    else -> "Updated selected items."
+                }
+                refreshPagedLists()
+            }
+        }
+    }
+
+    fun onBatchDeleteConsentResult(pending: PendingBatchDelete, approved: Boolean) {
+        _pendingBatchDeleteConsent.value = null
+        if (!approved) {
+            _fileActionMessage.value = "Batch phone delete cancelled."
+            return
+        }
+        viewModelScope.launch {
+            val count = mediaStoreDeleteHelper.confirmBatchGalleryDeletion(pending.records, pending.keepCloudRecord)
+            _fileActionMessage.value = if (pending.keepCloudRecord) {
+                "Deleted $count item(s) from phone — backed-up copies stay safe in the cloud!"
+            } else {
+                "Deleted $count item(s)."
+            }
+            refreshPagedLists()
+        }
     }
 
     fun requestDeleteFromPhoneOnly(record: FileRecordEntity) {

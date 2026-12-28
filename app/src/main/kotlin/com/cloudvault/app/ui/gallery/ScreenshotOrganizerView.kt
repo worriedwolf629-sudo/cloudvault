@@ -104,6 +104,9 @@ private fun categoryIcon(cat: ScreenshotCategory): ImageVector = when (cat) {
 
 @Composable
 internal fun ScreenshotOrganizerView(
+    selectionController: SelectionController,
+    selectedIds: Set<Long>,
+    onVisibleIdsChange: (List<Long>) -> Unit,
     onBackToAlbums: () -> Unit,
     onArchiveOldScreenshots: () -> Unit,
     onQueueRecordToTelegram: (FileRecordEntity) -> Unit,
@@ -115,6 +118,11 @@ internal fun ScreenshotOrganizerView(
     val grid by viewModel.gridState.collectAsStateWithLifecycle()
     val detailRow by viewModel.detailRow.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
+    val orderedIds = remember(grid.items, grid.mode) {
+        if (grid.mode == ScreenshotOrganizerMode.HOME) emptyList() else grid.items.map { it.assetId }
+    }
+    val isSelectionMode = selectedIds.isNotEmpty()
+    LaunchedEffect(orderedIds) { onVisibleIdsChange(orderedIds) }
 
     detailRow?.let { row ->
         ScreenshotDetailModal(
@@ -198,7 +206,15 @@ internal fun ScreenshotOrganizerView(
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(if (grid.mode == ScreenshotOrganizerMode.HOME) 2 else 3),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .then(
+                    if (grid.mode != ScreenshotOrganizerMode.HOME) {
+                        Modifier.dragSelectGrid(gridState, orderedIds, selectionController)
+                    } else {
+                        Modifier
+                    },
+                ),
             contentPadding = PaddingValues(12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -255,10 +271,23 @@ internal fun ScreenshotOrganizerView(
                     }
                 } else {
                     items(grid.items, key = { it.assetId }) { shot ->
-                        ScreenshotThumbTile(
-                            row = shot,
-                            onClick = { viewModel.openDetail(shot.assetId) },
-                        )
+                        val isSelected = shot.assetId in selectedIds
+                        SelectableTileFrame(
+                            isSelectionMode = isSelectionMode,
+                            isSelected = isSelected,
+                            onQuickPeek = { viewModel.openDetail(shot.assetId) },
+                        ) {
+                            ScreenshotThumbTile(
+                                row = shot,
+                                onClick = {
+                                    if (isSelectionMode) {
+                                        selectionController.toggle(shot.assetId)
+                                    } else {
+                                        viewModel.openDetail(shot.assetId)
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
                 if (grid.isLoadingMore) {

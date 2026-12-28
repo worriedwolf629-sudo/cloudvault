@@ -106,6 +106,9 @@ private val SmartCategoryLabels = listOf(
 internal fun AlbumsTab(
     state: AlbumsUiState,
     detailState: PagedFilesUiState,
+    selectionController: SelectionController,
+    selectedIds: Set<Long>,
+    onActiveVisibleIdsChange: (List<Long>) -> Unit,
     sourceBadgeFor: (FileRecordEntity) -> String,
     onAlbumSortChange: (AlbumSortMode) -> Unit,
     onFileSortChange: (FileSortMode) -> Unit,
@@ -125,6 +128,9 @@ internal fun AlbumsTab(
     if (activeAlbum != null) {
         if (activeAlbum.isScreenshots) {
             ScreenshotOrganizerView(
+                selectionController = selectionController,
+                selectedIds = selectedIds,
+                onVisibleIdsChange = onActiveVisibleIdsChange,
                 onBackToAlbums = onCloseAlbum,
                 onArchiveOldScreenshots = { onArchiveOldScreenshots(activeAlbum) },
                 onQueueRecordToTelegram = onQueueRecordToTelegram,
@@ -577,6 +583,9 @@ private fun AlbumDetailView(
 internal fun PagedDocumentsAndFilesTab(
     state: PagedFilesUiState,
     searchQuery: String,
+    selectionController: SelectionController,
+    selectedIds: Set<Long>,
+    onVisibleIdsChange: (List<Long>) -> Unit,
     sourceBadgeFor: (FileRecordEntity) -> String,
     onSearchChange: (String) -> Unit,
     onFilterChange: (FileCategoryFilter) -> Unit,
@@ -590,6 +599,9 @@ internal fun PagedDocumentsAndFilesTab(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     var sortMenuExpanded by remember { mutableStateOf(false) }
+    val orderedIds = remember(state.items) { state.items.map { it.id } }
+    val isSelectionMode = selectedIds.isNotEmpty()
+    LaunchedEffect(orderedIds) { onVisibleIdsChange(orderedIds) }
 
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -676,7 +688,9 @@ internal fun PagedDocumentsAndFilesTab(
 
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .dragSelectList(listState, orderedIds, selectionController),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -696,20 +710,32 @@ internal fun PagedDocumentsAndFilesTab(
                 }
             } else {
                 items(state.items, key = { it.id }) { item ->
+                    val isSelected = item.id in selectedIds
                     val ext = item.fileName.substringAfterLast('.', "").uppercase().take(4).ifBlank {
                         item.category.name.take(4)
                     }
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onOpenRecord(item) },
-                        colors = CardDefaults.cardColors(containerColor = SolidCardDark),
+                            .clickable {
+                                if (isSelectionMode) selectionController.toggle(item.id) else onOpenRecord(item)
+                            },
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f) else SolidCardDark,
+                        ),
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            if (isSelectionMode) {
+                                DateHeaderCheckbox(
+                                    allSelected = isSelected,
+                                    someSelected = false,
+                                    onClick = { selectionController.toggle(item.id) },
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)

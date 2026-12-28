@@ -153,6 +153,66 @@ class MediaStoreDeleteHelper @Inject constructor(
         return MediaStoreDeleteOutcome.Completed(0)
     }
 
+    suspend fun requestBatchDeleteFromGallery(
+        records: List<FileRecordEntity>,
+        keepCloudRecord: Boolean,
+    ): MediaStoreDeleteOutcome {
+        if (records.isEmpty()) return MediaStoreDeleteOutcome.Completed(0)
+        val contentRecords = records.filter { it.contentUri.startsWith("content://") }
+        val fileRecords = records.filter { !it.contentUri.startsWith("content://") }
+
+        var deletedFiles = 0
+        for (record in fileRecords) {
+            val path = record.localPath ?: runCatching { Uri.parse(record.contentUri).path }.getOrNull()
+            if (path != null) {
+                val f = File(path)
+                if (!f.exists() || f.delete()) {
+                    finalizeRecordAfterDelete(record, keepCloudRecord && record.status == com.cloudvault.app.domain.model.FileStatus.UPLOADED)
+                    deletedFiles++
+                }
+            }
+        }
+        if (contentRecords.isEmpty()) return MediaStoreDeleteOutcome.Completed(deletedFiles)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val uris = contentRecords.mapNotNull { runCatching { Uri.parse(it.contentUri) }.getOrNull() }
+            if (uris.isNotEmpty()) {
+                val intentResult = runCatching {
+                    MediaStore.createDeleteRequest(context.contentResolver, uris)
+                }.getOrNull()
+                if (intentResult != null) {
+                    return MediaStoreDeleteOutcome.NeedsUserConsent(
+                        pendingIntent = intentResult,
+                        recordsPendingDeletion = contentRecords,
+                    )
+                }
+            }
+        }
+
+        var deletedContent = 0
+        for (record in contentRecords) {
+            val uri = runCatching { Uri.parse(record.contentUri) }.getOrNull() ?: continue
+            val gone = runCatching { context.contentResolver.delete(uri, null, null) > 0 }.getOrDefault(false)
+            if (gone) {
+                finalizeRecordAfterDelete(record, keepCloudRecord && record.status == com.cloudvault.app.domain.model.FileStatus.UPLOADED)
+                deletedContent++
+            }
+        }
+        return MediaStoreDeleteOutcome.Completed(deletedFiles + deletedContent)
+    }
+
+    suspend fun confirmBatchGalleryDeletion(
+        records: List<FileRecordEntity>,
+        keepCloudRecord: Boolean,
+    ): Int {
+        var count = 0
+        for (record in records) {
+            finalizeRecordAfterDelete(record, keepCloudRecord && record.status == com.cloudvault.app.domain.model.FileStatus.UPLOADED)
+            count++
+        }
+        return count
+    }
+
     suspend fun confirmSingleGalleryDeletion(
         record: FileRecordEntity,
         keepCloudRecord: Boolean,

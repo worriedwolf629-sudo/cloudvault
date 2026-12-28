@@ -4,7 +4,7 @@ Encrypted cloud gallery for Android users who want to back up photos, videos, an
 ```bash
 git clone https://github.com/worriedwolf629-sudo/cloudvault.git && cd cloudvault && ./gradlew installDebug
 ```
-[⬇ Download APK (`v1.1.0-beta`)](https://github.com/worriedwolf629-sudo/cloudvault/releases/latest) · [Live Preview](https://worriedwolf629-sudo.github.io/cloudvault/) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)
+[⬇ Download APK (`v1.1.0-beta`)](https://github.com/worriedwolf629-sudo/cloudvault/releases/latest) · [Live Preview](https://worriedwolf629-sudo.github.io/cloudvault/) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · All rights reserved
 
 > **Disclaimer:** CloudVault is a personal backup utility built on official APIs (**TDLib** and **Google Drive API v3**). Neither Telegram nor Google guarantees unlimited free backup storage. Always keep a separate copy of irreplaceable memories (3-2-1 backup rule).
 
