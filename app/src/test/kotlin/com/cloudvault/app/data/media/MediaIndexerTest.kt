@@ -3,9 +3,11 @@ package com.cloudvault.app.data.media
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.dao.FileRecordDao
 import com.cloudvault.app.data.local.dao.FolderRouteDao
+import com.cloudvault.app.data.local.dao.SyncQueueDao
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.data.local.entity.FolderRouteEntity
+import com.cloudvault.app.data.local.entity.SyncQueueEntity
 import com.cloudvault.app.domain.model.AccountStatus
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.FileStatus
@@ -132,6 +134,138 @@ class MediaIndexerTest {
             autoQueueNewFiles = true,
         )
         assertEquals(FileStatus.PENDING, fileDao.snapshot().single().status)
+    }
+
+    @Test
+    fun defaultAutoQueue_queuesNewPhotoVideoAndUnlistedDownload_skipsDisabledFolder() = runTest {
+        val fileDao = InMemoryFileRecordDao()
+        val routeDao = InMemoryFolderRouteDao()
+        val queueDao = InMemorySyncQueueDao()
+        val accountDao = InMemoryBackendAccountDao(emptyList())
+        val indexer = MediaIndexer(fileDao, routeDao, accountDao, FolderRouteResolver())
+
+        routeDao.upsert(
+            FolderRouteEntity(
+                folderKey = "secretfolder",
+                displayName = "Secret",
+                preferredBackendType = null,
+                isEnabled = false,
+            ),
+        )
+
+        val photoBytes = "camera-photo-bytes".toByteArray()
+        val videoBytes = "downloaded-video-bytes".toByteArray()
+        val pdfBytes = "downloaded-pdf-bytes".toByteArray()
+        val disabledBytes = "blocked-bytes".toByteArray()
+
+        val cameraPhoto = DiscoveredMediaItem(
+            contentUri = "content://media/external/images/media/101",
+            fileName = "IMG_NEW.jpg",
+            mimeType = "image/jpeg",
+            category = MediaCategory.IMAGE,
+            bucketName = "Camera",
+            relativePath = "DCIM/Camera/",
+            sizeBytes = photoBytes.size.toLong(),
+            dateAddedSeconds = 3000L,
+            dateModifiedSeconds = 3000L,
+        )
+        val moviesVideo = DiscoveredMediaItem(
+            contentUri = "content://media/external/video/media/102",
+            fileName = "reel_saved.mp4",
+            mimeType = "video/mp4",
+            category = MediaCategory.VIDEO,
+            bucketName = "Movies",
+            relativePath = "Movies/",
+            sizeBytes = videoBytes.size.toLong(),
+            dateAddedSeconds = 3001L,
+            dateModifiedSeconds = 3001L,
+        )
+        val unlistedPdf = DiscoveredMediaItem(
+            contentUri = "content://media/external/file/103",
+            fileName = "notes.pdf",
+            mimeType = "application/pdf",
+            category = MediaCategory.DOCUMENT,
+            bucketName = "iLovePDF",
+            relativePath = "iLovePDF/",
+            sizeBytes = pdfBytes.size.toLong(),
+            dateAddedSeconds = 3002L,
+            dateModifiedSeconds = 3002L,
+        )
+        val disabledItem = DiscoveredMediaItem(
+            contentUri = "content://media/external/images/media/104",
+            fileName = "private.jpg",
+            mimeType = "image/jpeg",
+            category = MediaCategory.IMAGE,
+            bucketName = "SecretFolder",
+            relativePath = "Pictures/SecretFolder/",
+            sizeBytes = disabledBytes.size.toLong(),
+            dateAddedSeconds = 3003L,
+            dateModifiedSeconds = 3003L,
+        )
+
+        val streams = mapOf(
+            cameraPhoto.contentUri to photoBytes,
+            moviesVideo.contentUri to videoBytes,
+            unlistedPdf.contentUri to pdfBytes,
+            disabledItem.contentUri to disabledBytes,
+        )
+
+        val summary = indexer.indexDiscoveredItems(
+            items = listOf(cameraPhoto, moviesVideo, unlistedPdf, disabledItem),
+            openStream = { item -> streams[item.contentUri]?.let { ByteArrayInputStream(it) } },
+            syncQueueDao = queueDao,
+        )
+
+        assertEquals(3, summary.insertedCount)
+        assertEquals(1, summary.disabledFolderSkippedCount)
+        val stored = fileDao.snapshot()
+        assertEquals(3, stored.size)
+        assertEquals(listOf(FileStatus.PENDING, FileStatus.PENDING, FileStatus.PENDING), stored.map { it.status })
+        assertEquals(3, queueDao.snapshot().size)
+    }
+}
+
+private class InMemorySyncQueueDao : SyncQueueDao {
+    private val seq = AtomicLong(1L)
+    private val rows = MutableStateFlow<List<SyncQueueEntity>>(emptyList())
+
+    fun snapshot(): List<SyncQueueEntity> = rows.value
+
+    override fun observeAll(): Flow<List<SyncQueueEntity>> = rows
+    override suspend fun getAll(): List<SyncQueueEntity> = rows.value
+    override suspend fun getDueItems(nowMillis: Long): List<SyncQueueEntity> = rows.value.filter { it.nextRetryAt <= nowMillis }
+    override suspend fun getByAssetId(assetId: Long): SyncQueueEntity? = rows.value.firstOrNull { it.assetId == assetId }
+    override suspend fun upsert(entry: SyncQueueEntity): Long {
+        val existing = rows.value.firstOrNull { it.assetId == entry.assetId }
+        val saved = if (existing != null) entry.copy(id = existing.id) else entry.copy(id = seq.getAndIncrement())
+        rows.value = rows.value.filterNot { it.assetId == entry.assetId } + saved
+        return saved.id
+    }
+    override suspend fun upsertAll(entries: List<SyncQueueEntity>) {
+        entries.forEach { upsert(it) }
+    }
+    override suspend fun insertIgnore(entry: SyncQueueEntity): Long {
+        if (rows.value.any { it.assetId == entry.assetId }) return -1L
+        val id = seq.getAndIncrement()
+        rows.value = rows.value + entry.copy(id = id)
+        return id
+    }
+    override suspend fun scheduleRetry(
+        assetId: Long,
+        retryCount: Int,
+        nextRetryAt: Long,
+        lastError: String?,
+        targetProvider: String,
+    ) {}
+    override suspend fun resetRetryNow(assetId: Long) {}
+    override suspend fun deleteByAssetId(assetId: Long) {
+        rows.value = rows.value.filterNot { it.assetId == assetId }
+    }
+    override suspend fun deleteByAssetIds(assetIds: List<Long>) {
+        rows.value = rows.value.filterNot { it.assetId in assetIds }
+    }
+    override suspend fun clearAll() {
+        rows.value = emptyList()
     }
 }
 

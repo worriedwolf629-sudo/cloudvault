@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -1095,6 +1096,7 @@ class GalleryViewModel @Inject constructor(
             var added = 0
             var duplicates = 0
             var failed = 0
+            val autoQueue = appPreferences.settings.first().autoQueueNewFiles
             val importDir = File(context.filesDir, "picked_imports").apply { mkdirs() }
 
             withContext(Dispatchers.IO) {
@@ -1143,11 +1145,22 @@ class GalleryViewModel @Inject constructor(
                                 sha256 = sha256,
                                 dateAddedSeconds = nowSec,
                                 dateModifiedSeconds = nowSec,
-                                status = FileStatus.LOCAL_ONLY,
+                                status = if (autoQueue) FileStatus.PENDING else FileStatus.LOCAL_ONLY,
                             ),
                         )
                         if (rowId > 0L) {
                             added++
+                            if (autoQueue) {
+                                syncQueueDao.insertIgnore(
+                                    SyncQueueEntity(
+                                        assetId = rowId,
+                                        targetProvider = "AUTO",
+                                        retryCount = 0,
+                                        nextRetryAt = 0L,
+                                        priority = 0,
+                                    ),
+                                )
+                            }
                         } else {
                             finalFile.delete()
                             duplicates++
@@ -1157,8 +1170,20 @@ class GalleryViewModel @Inject constructor(
                 }
             }
 
+            if (added > 0 && autoQueue) {
+                uploadScheduler.enqueueUploads(ignorePause = false)
+            }
+
             _fileActionMessage.value = buildString {
-                if (added > 0) append("Added $added file(s) to Gallery! Tap Upload on any file to choose Telegram or Google Drive.")
+                if (added > 0) {
+                    append(
+                        if (autoQueue) {
+                            "Added $added file(s) to Gallery & upload queue!"
+                        } else {
+                            "Added $added file(s) to Gallery! Tap Upload on any file to choose Telegram or Google Drive."
+                        },
+                    )
+                }
                 if (duplicates > 0) append("${if (isNotEmpty()) " • " else ""}$duplicates duplicate skipped")
                 if (failed > 0) append("${if (isNotEmpty()) " • " else ""}$failed failed to read")
                 if (isEmpty()) append("No new files added.")
@@ -1260,6 +1285,7 @@ class GalleryViewModel @Inject constructor(
                         }
                     }
 
+                    val autoQueue = appPreferences.settings.first().autoQueueNewFiles
                     val nowSec = System.currentTimeMillis() / 1000L
                     val record = FileRecordEntity(
                         contentUri = finalContentUri,
@@ -1273,16 +1299,38 @@ class GalleryViewModel @Inject constructor(
                         sha256 = sha256,
                         dateAddedSeconds = nowSec,
                         dateModifiedSeconds = nowSec,
-                        status = FileStatus.LOCAL_ONLY,
+                        status = if (autoQueue) FileStatus.PENDING else FileStatus.LOCAL_ONLY,
                     )
                     val newId = fileRecordDao.insertIgnore(record)
-                    if (newId > 0L) record.copy(id = newId) else fileRecordDao.findBySha256(sha256)
+                    if (newId > 0L) {
+                        if (autoQueue) {
+                            syncQueueDao.insertIgnore(
+                                SyncQueueEntity(
+                                    assetId = newId,
+                                    targetProvider = "AUTO",
+                                    retryCount = 0,
+                                    nextRetryAt = 0L,
+                                    priority = 0,
+                                ),
+                            )
+                            uploadScheduler.enqueueUploads(ignorePause = false)
+                        }
+                        record.copy(id = newId) to (autoQueue)
+                    } else {
+                        fileRecordDao.findBySha256(sha256) to false
+                    }
                 }.getOrNull()
             }
 
-            if (savedRecord != null) {
-                _fileActionMessage.value = "Saved edited copy: ${savedRecord.fileName}"
-                openMediaItem(savedRecord)
+            val rec = savedRecord?.first
+            if (rec != null) {
+                val wasQueued = savedRecord.second
+                _fileActionMessage.value = if (wasQueued) {
+                    "Saved edited copy & added to queue: ${rec.fileName}"
+                } else {
+                    "Saved edited copy: ${rec.fileName}"
+                }
+                openMediaItem(rec)
             } else {
                 _fileActionMessage.value = "Could not save cropped image."
             }

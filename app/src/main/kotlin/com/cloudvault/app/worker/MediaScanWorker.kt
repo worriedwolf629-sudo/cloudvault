@@ -29,11 +29,13 @@ class MediaScanWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
+        mediaStoreObserverManager.onScanStarted()
         return try {
             if (!PermissionHelper.hasMediaPermissions(appContext)) {
                 return Result.success()
             }
 
+            appPreferences.ensureAutoQueueDefaultEnabledOnce()
             val settings = appPreferences.settings.first()
             val forceFullScan = inputData.getBoolean(KEY_FORCE_FULL_SCAN, false)
             val sinceSeconds = if (forceFullScan) 0L else settings.lastMediaScanSeconds
@@ -55,8 +57,9 @@ class MediaScanWorker @AssistedInject constructor(
             }
             Result.success()
         } finally {
-            // Re-arm OS Content URI trigger so future camera photos wake the scanner automatically
+            // Re-arm OS Content URI trigger so future camera photos and downloads wake the scanner automatically
             mediaStoreObserverManager.scheduleContentUriWatch()
+            mediaStoreObserverManager.onScanFinished()
         }
     }
 

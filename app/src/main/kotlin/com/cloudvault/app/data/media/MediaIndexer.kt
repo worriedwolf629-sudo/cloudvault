@@ -32,9 +32,9 @@ class MediaIndexer @Inject constructor(
         openStream: (DiscoveredMediaItem) -> InputStream?,
         extractMetadata: (DiscoveredMediaItem) -> ExtractedMediaMetadata = { ExtractedMediaMetadata() },
         syncQueueDao: SyncQueueDao? = null,
-        autoQueueNewFiles: Boolean = false,
+        autoQueueNewFiles: Boolean = true,
         sinceModifiedSeconds: Long = 0L,
-        autoSyncFoldersOnly: Boolean = true,
+        autoSyncFoldersOnly: Boolean = false,
     ): MediaScanSummary {
         folderRouteDao.insertAllIgnore(folderRouteResolver.defaultRoutes())
         val routes = folderRouteDao.getAll()

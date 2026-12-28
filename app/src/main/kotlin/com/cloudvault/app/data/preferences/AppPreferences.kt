@@ -40,12 +40,12 @@ data class UserSettings(
     val uploadScheduleMode: UploadScheduleMode = UploadScheduleMode.ALWAYS,
     val uploadWindowStartHour: Int = 23,
     val uploadWindowEndHour: Int = 6,
-    val autoQueueNewFiles: Boolean = false,
+    val autoQueueNewFiles: Boolean = true,
     val vaultKdfSaltB64: String = "",
     val lastMediaScanSeconds: Long = 0L,
     val audioCacheMaxMb: Int = 200,
     val intelligentClassificationMode: String = "OFF",
-    val autoSyncFoldersOnly: Boolean = true,
+    val autoSyncFoldersOnly: Boolean = false,
     val customGeminiApiKeyEncrypted: String = "",
 )
 
@@ -80,6 +80,7 @@ class AppPreferences @Inject constructor(
         val UPLOAD_WINDOW_START_HOUR = intPreferencesKey("upload_window_start_hour")
         val UPLOAD_WINDOW_END_HOUR = intPreferencesKey("upload_window_end_hour")
         val AUTO_QUEUE_NEW_FILES = booleanPreferencesKey("auto_queue_new_files")
+        val AUTO_QUEUE_MIGRATED_V2 = booleanPreferencesKey("auto_queue_migrated_v2")
         val VAULT_KDF_SALT_B64 = stringPreferencesKey("vault_kdf_salt_b64")
         val LAST_MEDIA_SCAN_SECONDS = longPreferencesKey("last_media_scan_seconds")
         val AUDIO_CACHE_MAX_MB = intPreferencesKey("audio_cache_max_mb")
@@ -125,12 +126,12 @@ class AppPreferences @Inject constructor(
             uploadScheduleMode = scheduleMode,
             uploadWindowStartHour = (prefs[Keys.UPLOAD_WINDOW_START_HOUR] ?: 23).coerceIn(0, 23),
             uploadWindowEndHour = (prefs[Keys.UPLOAD_WINDOW_END_HOUR] ?: 6).coerceIn(0, 23),
-            autoQueueNewFiles = prefs[Keys.AUTO_QUEUE_NEW_FILES] ?: false,
+            autoQueueNewFiles = prefs[Keys.AUTO_QUEUE_NEW_FILES] ?: true,
             vaultKdfSaltB64 = prefs[Keys.VAULT_KDF_SALT_B64] ?: "",
             lastMediaScanSeconds = prefs[Keys.LAST_MEDIA_SCAN_SECONDS] ?: 0L,
             audioCacheMaxMb = (prefs[Keys.AUDIO_CACHE_MAX_MB] ?: 200).coerceIn(50, 1000),
             intelligentClassificationMode = prefs[Keys.INTELLIGENT_CLASSIFICATION_MODE] ?: "OFF",
-            autoSyncFoldersOnly = prefs[Keys.AUTO_SYNC_FOLDERS_ONLY] ?: true,
+            autoSyncFoldersOnly = prefs[Keys.AUTO_SYNC_FOLDERS_ONLY] ?: false,
             customGeminiApiKeyEncrypted = prefs[Keys.CUSTOM_GEMINI_API_KEY_ENC] ?: "",
         )
     }
@@ -217,7 +218,25 @@ class AppPreferences @Inject constructor(
     }
 
     suspend fun setAutoQueueNewFiles(enabled: Boolean) {
-        dataStore.edit { it[Keys.AUTO_QUEUE_NEW_FILES] = enabled }
+        dataStore.edit {
+            it[Keys.AUTO_QUEUE_NEW_FILES] = enabled
+            it[Keys.AUTO_QUEUE_MIGRATED_V2] = true
+        }
+    }
+
+    /**
+     * One-time upgrade migration so installs created when auto-queue defaulted to OFF
+     * automatically start queueing new photos, videos, audio, and downloads without
+     * overriding any manual choice the user makes afterwards.
+     */
+    suspend fun ensureAutoQueueDefaultEnabledOnce() {
+        dataStore.edit { prefs ->
+            if (prefs[Keys.AUTO_QUEUE_MIGRATED_V2] != true) {
+                prefs[Keys.AUTO_QUEUE_NEW_FILES] = true
+                prefs[Keys.AUTO_SYNC_FOLDERS_ONLY] = false
+                prefs[Keys.AUTO_QUEUE_MIGRATED_V2] = true
+            }
+        }
     }
 
     suspend fun setVaultKdfSaltB64(saltB64: String) {
@@ -237,7 +256,10 @@ class AppPreferences @Inject constructor(
     }
 
     suspend fun setAutoSyncFoldersOnly(enabled: Boolean) {
-        dataStore.edit { it[Keys.AUTO_SYNC_FOLDERS_ONLY] = enabled }
+        dataStore.edit {
+            it[Keys.AUTO_SYNC_FOLDERS_ONLY] = enabled
+            it[Keys.AUTO_QUEUE_MIGRATED_V2] = true
+        }
     }
 
     suspend fun setCustomGeminiApiKeyEncrypted(encryptedKey: String) {

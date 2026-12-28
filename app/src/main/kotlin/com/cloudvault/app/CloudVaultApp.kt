@@ -12,7 +12,12 @@ import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
 import com.cloudvault.app.data.media.MediaStoreObserverManager
+import com.cloudvault.app.data.preferences.AppPreferences
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -23,6 +28,11 @@ class CloudVaultApp : Application(), Configuration.Provider, SingletonImageLoade
 
     @Inject
     lateinit var mediaStoreObserverManager: MediaStoreObserverManager
+
+    @Inject
+    lateinit var appPreferences: AppPreferences
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -51,6 +61,9 @@ class CloudVaultApp : Application(), Configuration.Provider, SingletonImageLoade
 
     override fun onCreate() {
         super.onCreate()
+        appScope.launch {
+            appPreferences.ensureAutoQueueDefaultEnabledOnce()
+        }
         mediaStoreObserverManager.startObservingAndSchedulePeriodicScan()
     }
 }

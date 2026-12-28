@@ -3,6 +3,7 @@ package com.cloudvault.app.data.media
 import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -25,6 +26,8 @@ class MediaStoreObserverManager @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val registered = AtomicBoolean(false)
+    private val scanInProgress = AtomicBoolean(false)
+    private val rescanQueued = AtomicBoolean(false)
     private val handler = Handler(Looper.getMainLooper())
     private val debounceRunnable = Runnable { triggerImmediateScan() }
 
@@ -38,12 +41,15 @@ class MediaStoreObserverManager @Inject constructor(
     fun startObservingAndSchedulePeriodicScan() {
         if (registered.compareAndSet(false, true)) {
             val resolver = context.contentResolver
-            val uris = listOf(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                MediaStore.Files.getContentUri("external"),
-            )
+            val uris = buildList {
+                add(MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+                add(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+                add(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+                add(MediaStore.Files.getContentUri("external"))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    add(MediaStore.Downloads.EXTERNAL_CONTENT_URI)
+                }
+            }
             uris.forEach { uri ->
                 runCatching {
                     resolver.registerContentObserver(uri, true, observer)
@@ -64,14 +70,24 @@ class MediaStoreObserverManager @Inject constructor(
         )
 
         // OS-level content URI trigger wakes MediaScanWorker even if the app process was killed
-        scheduleContentUriWatch()
+        // Replace once on startup so upgraded installs immediately pick up Downloads & Files triggers.
+        scheduleContentUriWatch(replaceExisting = true)
     }
 
-    fun scheduleContentUriWatch() {
-        val constraints = Constraints.Builder()
+    fun scheduleContentUriWatch(replaceExisting: Boolean = false) {
+        val constraintsBuilder = Constraints.Builder()
             .addContentUriTrigger(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true)
             .addContentUriTrigger(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
             .addContentUriTrigger(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true)
+        runCatching {
+            constraintsBuilder.addContentUriTrigger(MediaStore.Files.getContentUri("external"), true)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                constraintsBuilder.addContentUriTrigger(MediaStore.Downloads.EXTERNAL_CONTENT_URI, true)
+            }
+        }
+        val constraints = constraintsBuilder
             .setTriggerContentUpdateDelay(2, TimeUnit.SECONDS)
             .setTriggerContentMaxDelay(10, TimeUnit.SECONDS)
             .build()
@@ -82,12 +98,27 @@ class MediaStoreObserverManager @Inject constructor(
 
         WorkManager.getInstance(context).enqueueUniqueWork(
             MediaScanWorker.CONTENT_TRIGGER_WORK_NAME,
-            ExistingWorkPolicy.KEEP,
+            if (replaceExisting) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
             request,
         )
     }
 
+    fun onScanStarted() {
+        scanInProgress.set(true)
+    }
+
+    fun onScanFinished() {
+        scanInProgress.set(false)
+        if (rescanQueued.compareAndSet(true, false)) {
+            triggerImmediateScan(forceFullScan = false)
+        }
+    }
+
     fun triggerImmediateScan(forceFullScan: Boolean = false) {
+        if (!forceFullScan && scanInProgress.get()) {
+            rescanQueued.set(true)
+            return
+        }
         val request = OneTimeWorkRequestBuilder<MediaScanWorker>()
             .setInputData(workDataOf(MediaScanWorker.KEY_FORCE_FULL_SCAN to forceFullScan))
             .build()
