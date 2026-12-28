@@ -2,6 +2,17 @@
 
 All notable changes to **CloudVault** are documented here.
 
+## [v1.2.0-beta] — 2026-12-28
+### Added
+- **Native Long-Press Drag-to-Select Multi-Selection** across **Photos**, **Albums (all folders + Screenshots)**, and **Files** — slide-to-select with haptic feedback, edge auto-scroll, date-group checkboxes, Quick Peek preview, Back-to-exit selection, and Share / Sync / Delete batch actions.
+- **Upgraded `Files` & `Music` Tabs + Full-Screen Now Playing Sheet** — horizontal folder tabs, date-grouped headers with group-select checkmarks, cached PDF Page-1 previews and embedded album art/ID3 metadata, decluttered `⋮` action menus, Shuffle/Repeat, playback speed (`0.75×–2×`), Sleep Timer, and `Up Next` queue.
+- **R8-Optimized Release APK** — enabled R8 minification & resource shrinking (`155 MB → 130 MB`), converted hero backdrop to WebP (`975 KB → 199 KB`), isolated fast-scroller recompositions with `derivedStateOf`, moved Dashboard stats to SQL `GROUP BY`/`SUM`, and moved startup observers off the main thread.
+
+### Changed
+- **Always-Queued Auto-Sync** — every new photo, video, audio file, download, picked file, and edited photo enters the upload queue automatically (`MediaStore.Downloads` + `MediaStore.Files` triggers added); removed *"On phone (not queued)"* and *Clear Queue* from Dashboard overview.
+- **Photos & Videos Only in `Albums`** — filtered both the album grid and opened album folders strictly to `IMAGE` and `VIDEO` (documents and music stay in `Files` and `Music`).
+- **Collapsible Dropdown `Settings`** — removed folder-route cards from Settings and grouped all 8 remaining sections into compact, collapsed-by-default accordion rows with live 1-line summaries.
+
 ## [v1.1.0-beta] — 2026-12-27
 ### Added
 - **Clean 9-division Screenshots Organizer (`Gallery → Albums → Screenshots`)** — silently classifies screenshots on-device via offline ML Kit OCR + deterministic keyword rules into **Other, Shopping, Finance, Work, Social Media, Messages, Documents, Travel, and Food**.
