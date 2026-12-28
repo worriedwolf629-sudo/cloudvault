@@ -215,13 +215,6 @@ fun DashboardScreen(
                             "Failed: 0"
                         }
                         Text(failedLabel, style = MaterialTheme.typography.bodyMedium)
-                        if (state.localOnlyCount > 0) {
-                            val localStr = Formatter.formatFileSize(context, state.localOnlyBytes)
-                            Text(
-                                text = "On phone (not queued): ${state.localOnlyCount} ($localStr)",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
                     }
                     val totalInternetBytes = state.pendingBytes + state.failedBytes
                     val scheduleLabel = when (state.uploadScheduleMode) {
@@ -251,9 +244,6 @@ fun DashboardScreen(
                         if (totalInternetBytes > 0L) {
                             OutlinedButton(onClick = { viewModel.uploadNow() }) {
                                 Text("Upload Now")
-                            }
-                            OutlinedButton(onClick = { viewModel.clearQueueToLocalOnly() }) {
-                                Text("Clear Queue")
                             }
                         }
                         OutlinedButton(

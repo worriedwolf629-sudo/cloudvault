@@ -11,8 +11,12 @@ import coil3.disk.directory
 import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
+import com.cloudvault.app.data.local.dao.FileRecordDao
+import com.cloudvault.app.data.local.dao.SyncQueueDao
+import com.cloudvault.app.data.local.entity.SyncQueueEntity
 import com.cloudvault.app.data.media.MediaStoreObserverManager
 import com.cloudvault.app.data.preferences.AppPreferences
+import com.cloudvault.app.worker.UploadScheduler
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +35,15 @@ class CloudVaultApp : Application(), Configuration.Provider, SingletonImageLoade
 
     @Inject
     lateinit var appPreferences: AppPreferences
+
+    @Inject
+    lateinit var fileRecordDao: FileRecordDao
+
+    @Inject
+    lateinit var syncQueueDao: SyncQueueDao
+
+    @Inject
+    lateinit var uploadScheduler: UploadScheduler
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -63,6 +76,22 @@ class CloudVaultApp : Application(), Configuration.Provider, SingletonImageLoade
         super.onCreate()
         appScope.launch {
             appPreferences.ensureAutoQueueDefaultEnabledOnce()
+            val unqueuedIds = fileRecordDao.getAllLocalOnlyIds()
+            if (unqueuedIds.isNotEmpty()) {
+                fileRecordDao.promoteAllLocalOnlyToPending()
+                unqueuedIds.forEach { assetId ->
+                    syncQueueDao.insertIgnore(
+                        SyncQueueEntity(
+                            assetId = assetId,
+                            targetProvider = "AUTO",
+                            retryCount = 0,
+                            nextRetryAt = 0L,
+                            priority = 0,
+                        ),
+                    )
+                }
+                uploadScheduler.enqueueUploads(ignorePause = false)
+            }
         }
         mediaStoreObserverManager.startObservingAndSchedulePeriodicScan()
     }

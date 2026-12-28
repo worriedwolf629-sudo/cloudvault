@@ -361,11 +361,28 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Medium,
                     )
-                    RuleSwitchRow(
-                        label = "Auto-add new files to upload queue",
-                        checked = settings.autoQueueNewFiles,
-                        onCheckedChange = viewModel::setAutoQueueNewFiles,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Auto-queue all photos, videos & files",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Surface(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = MaterialTheme.shapes.small,
+                        ) {
+                            Text(
+                                text = "ALWAYS ON",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
                     RuleSwitchRow(
                         label = "Wi-Fi only",
                         checked = settings.wifiOnly,
@@ -589,11 +606,6 @@ fun SettingsScreen(
                         text = "Battery, Cache & Queue Controls",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                    )
-                    RuleSwitchRow(
-                        label = "Auto-sync only checked folders below",
-                        checked = settings.autoSyncFoldersOnly,
-                        onCheckedChange = viewModel::setAutoSyncFoldersOnly,
                     )
                     Text(
                         text = "Max concurrent uploads (1–2 keeps scrolling & phone cool):",

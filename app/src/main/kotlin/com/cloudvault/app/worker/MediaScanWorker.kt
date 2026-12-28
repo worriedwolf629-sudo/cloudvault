@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.cloudvault.app.data.local.dao.FileRecordDao
 import com.cloudvault.app.data.local.dao.SyncQueueDao
+import com.cloudvault.app.data.local.entity.SyncQueueEntity
 import com.cloudvault.app.data.media.ExifMetadataExtractor
 import com.cloudvault.app.data.media.MediaIndexer
 import com.cloudvault.app.data.media.MediaStoreObserverManager
@@ -22,6 +24,7 @@ class MediaScanWorker @AssistedInject constructor(
     private val querySource: MediaStoreQuerySource,
     private val mediaIndexer: MediaIndexer,
     private val exifMetadataExtractor: ExifMetadataExtractor,
+    private val fileRecordDao: FileRecordDao,
     private val syncQueueDao: SyncQueueDao,
     private val uploadScheduler: UploadScheduler,
     private val mediaStoreObserverManager: MediaStoreObserverManager,
@@ -52,8 +55,23 @@ class MediaScanWorker @AssistedInject constructor(
                 autoSyncFoldersOnly = settings.autoSyncFoldersOnly,
             )
             appPreferences.setLastMediaScanSeconds(scanStartSeconds)
-            if (settings.autoQueueNewFiles && summary.insertedCount > 0) {
-                uploadScheduler.enqueueUploads()
+            val unqueuedIds = fileRecordDao.getAllLocalOnlyIds()
+            if (unqueuedIds.isNotEmpty()) {
+                fileRecordDao.promoteAllLocalOnlyToPending()
+                unqueuedIds.forEach { assetId ->
+                    syncQueueDao.insertIgnore(
+                        SyncQueueEntity(
+                            assetId = assetId,
+                            targetProvider = "AUTO",
+                            retryCount = 0,
+                            nextRetryAt = 0L,
+                            priority = 0,
+                        ),
+                    )
+                }
+            }
+            if (summary.insertedCount > 0 || unqueuedIds.isNotEmpty()) {
+                uploadScheduler.enqueueUploads(ignorePause = false)
             }
             Result.success()
         } finally {

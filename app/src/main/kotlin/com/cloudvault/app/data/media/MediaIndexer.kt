@@ -90,9 +90,7 @@ class MediaIndexer @Inject constructor(
                     }?.id
                 }
 
-            val shouldAutoQueue = autoQueueNewFiles &&
-                (!autoSyncFoldersOnly || (matchedRoute != null && matchedRoute.isEnabled))
-
+            // Every discovered photo, video, audio, and file is always queued (never left un-queued).
             val rowId = fileRecordDao.insertIgnore(
                 FileRecordEntity(
                     contentUri = item.contentUri,
@@ -106,7 +104,7 @@ class MediaIndexer @Inject constructor(
                     sha256 = sha256,
                     dateAddedSeconds = item.dateAddedSeconds,
                     dateModifiedSeconds = item.dateModifiedSeconds,
-                    status = if (shouldAutoQueue) FileStatus.PENDING else FileStatus.LOCAL_ONLY,
+                    status = FileStatus.PENDING,
                     targetAccountId = preferredAccountId,
                     width = meta.width,
                     height = meta.height,
@@ -119,17 +117,15 @@ class MediaIndexer @Inject constructor(
             existingUris.add(item.contentUri)
             if (rowId > 0L) {
                 inserted++
-                if (shouldAutoQueue) {
-                    syncQueueDao?.insertIgnore(
-                        SyncQueueEntity(
-                            assetId = rowId,
-                            targetProvider = matchedRoute?.preferredBackendType?.name ?: "AUTO",
-                            retryCount = 0,
-                            nextRetryAt = 0L,
-                            priority = 0,
-                        ),
-                    )
-                }
+                syncQueueDao?.insertIgnore(
+                    SyncQueueEntity(
+                        assetId = rowId,
+                        targetProvider = matchedRoute?.preferredBackendType?.name ?: "AUTO",
+                        retryCount = 0,
+                        nextRetryAt = 0L,
+                        priority = 0,
+                    ),
+                )
             } else {
                 duplicates++
             }

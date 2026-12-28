@@ -97,7 +97,8 @@ class MediaIndexerTest {
 
         val stored = fileDao.snapshot()
         assertEquals(2, stored.size)
-        assertEquals(FileStatus.LOCAL_ONLY, stored[0].status)
+        assertEquals(FileStatus.PENDING, stored[0].status)
+        assertEquals(FileStatus.PENDING, stored[1].status)
         assertEquals(7L, stored[0].targetAccountId) // WhatsApp routed to Telegram account 7
 
         // Re-scanning the exact same items inserts 0 new records
@@ -313,6 +314,17 @@ private class InMemoryFileRecordDao : FileRecordDao {
     override suspend fun bulkEnqueueForUpload(ids: List<Long>, accountId: Long?, primaryProvider: String?, updatedAt: Long) {}
     override suspend fun bulkRemoveFromQueue(ids: List<Long>, updatedAt: Long) {}
     override suspend fun removeFromQueue(id: Long, updatedAt: Long) {}
+    override suspend fun getAllLocalOnlyIds(): List<Long> =
+        rows.value.filter { it.status == FileStatus.LOCAL_ONLY }.map { it.id }
+
+    override suspend fun promoteAllLocalOnlyToPending(updatedAt: Long): Int {
+        val count = rows.value.count { it.status == FileStatus.LOCAL_ONLY }
+        rows.value = rows.value.map {
+            if (it.status == FileStatus.LOCAL_ONLY) it.copy(status = FileStatus.PENDING, lastError = null, updatedAtMillis = updatedAt) else it
+        }
+        return count
+    }
+
     override suspend fun clearAllQueuedToLocalOnly(updatedAt: Long) {}
     override suspend fun markLocalDeleted(id: Long, updatedAt: Long) {}
     override suspend fun deleteById(id: Long) {}

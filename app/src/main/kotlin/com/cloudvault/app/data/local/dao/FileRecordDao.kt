@@ -150,6 +150,12 @@ interface FileRecordDao {
     @Query("UPDATE file_records SET status = 'LOCAL_ONLY', lastError = NULL, updatedAtMillis = :updatedAt WHERE id = :id AND status IN ('PENDING', 'FAILED')")
     suspend fun removeFromQueue(id: Long, updatedAt: Long = System.currentTimeMillis())
 
+    @Query("SELECT id FROM file_records WHERE status = 'LOCAL_ONLY'")
+    suspend fun getAllLocalOnlyIds(): List<Long>
+
+    @Query("UPDATE file_records SET status = 'PENDING', lastError = NULL, updatedAtMillis = :updatedAt WHERE status = 'LOCAL_ONLY'")
+    suspend fun promoteAllLocalOnlyToPending(updatedAt: Long = System.currentTimeMillis()): Int
+
     @Query("UPDATE file_records SET status = 'LOCAL_ONLY', lastError = NULL, updatedAtMillis = :updatedAt WHERE status IN ('PENDING', 'FAILED')")
     suspend fun clearAllQueuedToLocalOnly(updatedAt: Long = System.currentTimeMillis())
 

@@ -1096,7 +1096,6 @@ class GalleryViewModel @Inject constructor(
             var added = 0
             var duplicates = 0
             var failed = 0
-            val autoQueue = appPreferences.settings.first().autoQueueNewFiles
             val importDir = File(context.filesDir, "picked_imports").apply { mkdirs() }
 
             withContext(Dispatchers.IO) {
@@ -1145,22 +1144,20 @@ class GalleryViewModel @Inject constructor(
                                 sha256 = sha256,
                                 dateAddedSeconds = nowSec,
                                 dateModifiedSeconds = nowSec,
-                                status = if (autoQueue) FileStatus.PENDING else FileStatus.LOCAL_ONLY,
+                                status = FileStatus.PENDING,
                             ),
                         )
                         if (rowId > 0L) {
                             added++
-                            if (autoQueue) {
-                                syncQueueDao.insertIgnore(
-                                    SyncQueueEntity(
-                                        assetId = rowId,
-                                        targetProvider = "AUTO",
-                                        retryCount = 0,
-                                        nextRetryAt = 0L,
-                                        priority = 0,
-                                    ),
-                                )
-                            }
+                            syncQueueDao.insertIgnore(
+                                SyncQueueEntity(
+                                    assetId = rowId,
+                                    targetProvider = "AUTO",
+                                    retryCount = 0,
+                                    nextRetryAt = 0L,
+                                    priority = 0,
+                                ),
+                            )
                         } else {
                             finalFile.delete()
                             duplicates++
@@ -1170,20 +1167,12 @@ class GalleryViewModel @Inject constructor(
                 }
             }
 
-            if (added > 0 && autoQueue) {
+            if (added > 0) {
                 uploadScheduler.enqueueUploads(ignorePause = false)
             }
 
             _fileActionMessage.value = buildString {
-                if (added > 0) {
-                    append(
-                        if (autoQueue) {
-                            "Added $added file(s) to Gallery & upload queue!"
-                        } else {
-                            "Added $added file(s) to Gallery! Tap Upload on any file to choose Telegram or Google Drive."
-                        },
-                    )
-                }
+                if (added > 0) append("Added $added file(s) to Gallery & upload queue!")
                 if (duplicates > 0) append("${if (isNotEmpty()) " • " else ""}$duplicates duplicate skipped")
                 if (failed > 0) append("${if (isNotEmpty()) " • " else ""}$failed failed to read")
                 if (isEmpty()) append("No new files added.")
@@ -1285,7 +1274,6 @@ class GalleryViewModel @Inject constructor(
                         }
                     }
 
-                    val autoQueue = appPreferences.settings.first().autoQueueNewFiles
                     val nowSec = System.currentTimeMillis() / 1000L
                     val record = FileRecordEntity(
                         contentUri = finalContentUri,
@@ -1299,23 +1287,21 @@ class GalleryViewModel @Inject constructor(
                         sha256 = sha256,
                         dateAddedSeconds = nowSec,
                         dateModifiedSeconds = nowSec,
-                        status = if (autoQueue) FileStatus.PENDING else FileStatus.LOCAL_ONLY,
+                        status = FileStatus.PENDING,
                     )
                     val newId = fileRecordDao.insertIgnore(record)
                     if (newId > 0L) {
-                        if (autoQueue) {
-                            syncQueueDao.insertIgnore(
-                                SyncQueueEntity(
-                                    assetId = newId,
-                                    targetProvider = "AUTO",
-                                    retryCount = 0,
-                                    nextRetryAt = 0L,
-                                    priority = 0,
-                                ),
-                            )
-                            uploadScheduler.enqueueUploads(ignorePause = false)
-                        }
-                        record.copy(id = newId) to (autoQueue)
+                        syncQueueDao.insertIgnore(
+                            SyncQueueEntity(
+                                assetId = newId,
+                                targetProvider = "AUTO",
+                                retryCount = 0,
+                                nextRetryAt = 0L,
+                                priority = 0,
+                            ),
+                        )
+                        uploadScheduler.enqueueUploads(ignorePause = false)
+                        record.copy(id = newId) to true
                     } else {
                         fileRecordDao.findBySha256(sha256) to false
                     }

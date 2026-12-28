@@ -126,12 +126,12 @@ class AppPreferences @Inject constructor(
             uploadScheduleMode = scheduleMode,
             uploadWindowStartHour = (prefs[Keys.UPLOAD_WINDOW_START_HOUR] ?: 23).coerceIn(0, 23),
             uploadWindowEndHour = (prefs[Keys.UPLOAD_WINDOW_END_HOUR] ?: 6).coerceIn(0, 23),
-            autoQueueNewFiles = prefs[Keys.AUTO_QUEUE_NEW_FILES] ?: true,
+            autoQueueNewFiles = true,
             vaultKdfSaltB64 = prefs[Keys.VAULT_KDF_SALT_B64] ?: "",
             lastMediaScanSeconds = prefs[Keys.LAST_MEDIA_SCAN_SECONDS] ?: 0L,
             audioCacheMaxMb = (prefs[Keys.AUDIO_CACHE_MAX_MB] ?: 200).coerceIn(50, 1000),
             intelligentClassificationMode = prefs[Keys.INTELLIGENT_CLASSIFICATION_MODE] ?: "OFF",
-            autoSyncFoldersOnly = prefs[Keys.AUTO_SYNC_FOLDERS_ONLY] ?: false,
+            autoSyncFoldersOnly = false,
             customGeminiApiKeyEncrypted = prefs[Keys.CUSTOM_GEMINI_API_KEY_ENC] ?: "",
         )
     }
@@ -219,7 +219,7 @@ class AppPreferences @Inject constructor(
 
     suspend fun setAutoQueueNewFiles(enabled: Boolean) {
         dataStore.edit {
-            it[Keys.AUTO_QUEUE_NEW_FILES] = enabled
+            it[Keys.AUTO_QUEUE_NEW_FILES] = true
             it[Keys.AUTO_QUEUE_MIGRATED_V2] = true
         }
     }
@@ -257,7 +257,7 @@ class AppPreferences @Inject constructor(
 
     suspend fun setAutoSyncFoldersOnly(enabled: Boolean) {
         dataStore.edit {
-            it[Keys.AUTO_SYNC_FOLDERS_ONLY] = enabled
+            it[Keys.AUTO_SYNC_FOLDERS_ONLY] = false
             it[Keys.AUTO_QUEUE_MIGRATED_V2] = true
         }
     }
