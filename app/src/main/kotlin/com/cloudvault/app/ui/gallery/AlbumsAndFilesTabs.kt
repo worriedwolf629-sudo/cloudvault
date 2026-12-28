@@ -142,6 +142,9 @@ internal fun AlbumsTab(
         AlbumDetailView(
             album = activeAlbum,
             state = detailState,
+            selectionController = selectionController,
+            selectedIds = selectedIds,
+            onVisibleIdsChange = onActiveVisibleIdsChange,
             sourceBadgeFor = sourceBadgeFor,
             onBack = onCloseAlbum,
             onSortChange = onFileSortChange,
@@ -402,6 +405,9 @@ private fun CoverThumb(
 private fun AlbumDetailView(
     album: AlbumCardModel,
     state: PagedFilesUiState,
+    selectionController: SelectionController,
+    selectedIds: Set<Long>,
+    onVisibleIdsChange: (List<Long>) -> Unit,
     sourceBadgeFor: (FileRecordEntity) -> String,
     onBack: () -> Unit,
     onSortChange: (FileSortMode) -> Unit,
@@ -416,6 +422,10 @@ private fun AlbumDetailView(
     val context = LocalContext.current
     val gridState = rememberLazyGridState()
     var sortMenuExpanded by remember { mutableStateOf(false) }
+    val isSelectionMode = selectedIds.isNotEmpty()
+    val orderedIds = remember(state.items) { state.items.map { it.id } }
+
+    LaunchedEffect(orderedIds) { onVisibleIdsChange(orderedIds) }
 
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -505,65 +515,80 @@ private fun AlbumDetailView(
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(3),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .dragSelectGrid(gridState, orderedIds, selectionController),
             contentPadding = PaddingValues(12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             items(state.items, key = { it.id }) { item ->
+                val isSelected = item.id in selectedIds
                 val isVisual = item.category == MediaCategory.IMAGE || item.category == MediaCategory.VIDEO
-                if (isVisual) {
-                    val thumbModel: Any = item.thumbnailPath ?: item.contentUri
-                    val req = remember(item.id, thumbModel, item.sha256) {
-                        ImageRequest.Builder(context)
-                            .data(thumbModel)
-                            .size(280)
-                            .memoryCacheKey("thumb_${item.sha256}")
-                            .diskCacheKey("thumb_${item.sha256}")
-                            .crossfade(false)
-                            .build()
-                    }
-                    Box(
-                        modifier = Modifier
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(SolidCardDark)
-                            .clickable { onOpenRecord(item) },
-                    ) {
-                        AsyncImage(
-                            model = req,
-                            contentDescription = item.fileName,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        if (item.category == MediaCategory.VIDEO) {
-                            Icon(Icons.Rounded.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.align(Alignment.Center).size(28.dp))
+                SelectableTileFrame(
+                    isSelectionMode = isSelectionMode,
+                    isSelected = isSelected,
+                    onQuickPeek = if (isVisual) ({ onOpenRecord(item) }) else null,
+                ) {
+                    if (isVisual) {
+                        val thumbModel: Any = item.thumbnailPath ?: item.contentUri
+                        val req = remember(item.id, thumbModel, item.sha256) {
+                            ImageRequest.Builder(context)
+                                .data(thumbModel)
+                                .size(280)
+                                .memoryCacheKey("thumb_${item.sha256}")
+                                .diskCacheKey("thumb_${item.sha256}")
+                                .crossfade(false)
+                                .build()
                         }
-                        if (item.status == FileStatus.UPLOADED) {
-                            Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = Color(0xFF2CE3F5), modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(15.dp))
-                        }
-                    }
-                } else {
-                    Surface(
-                        color = SolidCardDark,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .aspectRatio(1f)
-                            .clickable { onOpenRecord(item) },
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(8.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                        Box(
+                            modifier = Modifier
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(SolidCardDark)
+                                .clickable {
+                                    if (isSelectionMode) selectionController.toggle(item.id)
+                                    else onOpenRecord(item)
+                                },
                         ) {
-                            Icon(
-                                imageVector = if (item.category == MediaCategory.AUDIO) Icons.Rounded.AudioFile else Icons.Rounded.Description,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                            AsyncImage(
+                                model = req,
+                                contentDescription = item.fileName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
                             )
-                            Spacer(Modifier.height(4.dp))
-                            Text(item.fileName, style = MaterialTheme.typography.labelSmall, color = SolidTextLight, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(sourceBadgeFor(item), style = MaterialTheme.typography.labelSmall, color = SolidTextMuted)
+                            if (item.category == MediaCategory.VIDEO) {
+                                Icon(Icons.Rounded.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.align(Alignment.Center).size(28.dp))
+                            }
+                            if (item.status == FileStatus.UPLOADED) {
+                                Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = Color(0xFF2CE3F5), modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(15.dp))
+                            }
+                        }
+                    } else {
+                        Surface(
+                            color = SolidCardDark,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .aspectRatio(1f)
+                                .clickable {
+                                    if (isSelectionMode) selectionController.toggle(item.id)
+                                    else onOpenRecord(item)
+                                },
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(8.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Icon(
+                                    imageVector = if (item.category == MediaCategory.AUDIO) Icons.Rounded.AudioFile else Icons.Rounded.Description,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(item.fileName, style = MaterialTheme.typography.labelSmall, color = SolidTextLight, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(sourceBadgeFor(item), style = MaterialTheme.typography.labelSmall, color = SolidTextMuted)
+                            }
                         }
                     }
                 }
