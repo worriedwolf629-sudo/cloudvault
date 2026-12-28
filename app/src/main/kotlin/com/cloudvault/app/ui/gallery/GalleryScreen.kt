@@ -788,7 +788,7 @@ private fun PhotoVideoGrid(
     val density = LocalDensity.current
     val isSelectionMode = selectedIds.isNotEmpty()
     val orderedVisualIds = remember(groups) {
-        groups.flatMap { group -> group.items.map { it.id } }
+        groups.flatMap { it.itemIds }
     }
 
     val (flatLabels, monthAnchors) = remember(groups) {
@@ -802,42 +802,6 @@ private fun PhotoVideoGrid(
         labels to anchors
     }
     val totalGridItems = flatLabels.size
-    val maxIndex = (totalGridItems - 1).coerceAtLeast(1)
-
-    var trackHeightPx by remember { mutableFloatStateOf(0f) }
-    var isDraggingBar by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(0f) }
-    var showFastScroller by remember { mutableStateOf(false) }
-
-    LaunchedEffect(gridState.isScrollInProgress, isDraggingBar) {
-        if (gridState.isScrollInProgress || isDraggingBar) {
-            showFastScroller = true
-        } else if (showFastScroller) {
-            delay(1_500L)
-            showFastScroller = false
-        }
-    }
-
-    val scrollFraction by remember(maxIndex) {
-        derivedStateOf {
-            if (totalGridItems <= 1) {
-                0f
-            } else {
-                (gridState.firstVisibleItemIndex.toFloat() / maxIndex.toFloat()).coerceIn(0f, 1f)
-            }
-        }
-    }
-    val activeFraction = if (isDraggingBar) dragFraction else scrollFraction
-    val activeLabel = remember(flatLabels, activeFraction, isDraggingBar, gridState.firstVisibleItemIndex) {
-        if (flatLabels.isEmpty()) {
-            ""
-        } else if (isDraggingBar) {
-            val idx = (activeFraction * (flatLabels.size - 1)).toInt().coerceIn(0, flatLabels.lastIndex)
-            flatLabels[idx]
-        } else {
-            flatLabels[gridState.firstVisibleItemIndex.coerceIn(0, flatLabels.lastIndex)]
-        }
-    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -868,28 +832,11 @@ private fun PhotoVideoGrid(
         }
 
         if (grouping == "MONTH" && monthAnchors.size > 1) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(monthAnchors, key = { it.first }) { (label, targetIndex) ->
-                    val isCurrent = activeLabel == label
-                    FilterChip(
-                        selected = isCurrent,
-                        onClick = {
-                            coroutineScope.launch {
-                                gridState.scrollToItem(targetIndex)
-                            }
-                        },
-                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = Color(0xFF1F261C),
-                            labelColor = Color(0xFFF8F6EF),
-                        ),
-                    )
-                }
-            }
+            MonthAnchorBar(
+                gridState = gridState,
+                flatLabels = flatLabels,
+                monthAnchors = monthAnchors,
+            )
         }
 
         if (groups.isEmpty()) {
@@ -922,12 +869,13 @@ private fun PhotoVideoGrid(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
             groups.forEach { group ->
-                val groupIds = group.items.map { it.id }
-                val groupAllSelected = groupIds.isNotEmpty() && groupIds.all { it in selectedIds }
-                val groupSomeSelected = groupIds.any { it in selectedIds } && !groupAllSelected
+                val groupIds = group.itemIds
+                val groupAllSelected = isSelectionMode && groupIds.isNotEmpty() && groupIds.all { it in selectedIds }
+                val groupSomeSelected = isSelectionMode && !groupAllSelected && groupIds.any { it in selectedIds }
                 item(
                     key = "hdr_${group.dateLabel}",
                     span = { GridItemSpan(maxLineSpan) },
+                    contentType = "date_header",
                 ) {
                     Row(
                         modifier = Modifier
@@ -951,14 +899,15 @@ private fun PhotoVideoGrid(
                         )
                     }
                 }
-                items(group.items, key = { it.id }) { item ->
+                items(group.items, key = { it.id }, contentType = { "media_tile" }) { item ->
                     val context = LocalContext.current
                     val isSelected = item.id in selectedIds
                     val thumbModel: Any = item.thumbnailPath ?: item.contentUri
                     val imageRequest = remember(item.id, thumbModel, item.sha256) {
                         ImageRequest.Builder(context)
                             .data(thumbModel)
-                            .size(320)
+                            .size(256)
+                            .precision(coil3.size.Precision.INEXACT)
                             .memoryCacheKey("thumb_${item.sha256}")
                             .diskCacheKey("thumb_${item.sha256}")
                             .crossfade(false)
@@ -1059,106 +1008,195 @@ private fun PhotoVideoGrid(
             }
         }
 
-            // Right-side fast-scrollbar thumb — only appears while scrolling/dragging, then fades away
+            // Isolated fast-scrollbar overlay so reading scroll position NEVER recomposes PhotoVideoGrid
             if (totalGridItems > 20) {
-                val thumbHeightDp = 48.dp
-                val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
-                val usableTrackPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
-                val thumbOffsetY = (activeFraction * usableTrackPx).roundToInt()
-
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = showFastScroller,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
+                FastScrollerOverlay(
+                    gridState = gridState,
+                    flatLabels = flatLabels,
+                    totalGridItems = totalGridItems,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight(),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .width(34.dp)
-                            .padding(vertical = 8.dp)
-                            .onSizeChanged { trackHeightPx = it.height.toFloat() }
-                            .pointerInput(totalGridItems, usableTrackPx) {
-                                detectTapGestures { offset ->
-                                    val f = ((offset.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
-                                    dragFraction = f
-                                    val target = (f * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
-                                    coroutineScope.launch { gridState.scrollToItem(target) }
-                                }
-                            }
-                            .pointerInput(totalGridItems, usableTrackPx) {
-                                detectVerticalDragGestures(
-                                    onDragStart = { offset ->
-                                        isDraggingBar = true
-                                        val f = ((offset.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
-                                        dragFraction = f
-                                        val target = (f * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
-                                        coroutineScope.launch { gridState.scrollToItem(target) }
-                                    },
-                                    onDragEnd = { isDraggingBar = false },
-                                    onDragCancel = { isDraggingBar = false },
-                                    onVerticalDrag = { change, _ ->
-                                        change.consume()
-                                        val f = ((change.position.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
-                                        dragFraction = f
-                                        val target = (f * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
-                                        coroutineScope.launch { gridState.scrollToItem(target) }
-                                    },
-                                )
-                            },
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 10.dp)
-                                .fillMaxHeight()
-                                .width(3.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(Color.White.copy(alpha = 0.22f)),
-                        )
-                        Surface(
-                            color = if (isDraggingBar) MaterialTheme.colorScheme.primary else Color(0xE6DCE5D4),
-                            shape = RoundedCornerShape(18.dp),
-                            shadowElevation = 6.dp,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .offset { IntOffset(x = 0, y = thumbOffsetY) }
-                                .size(width = 24.dp, height = thumbHeightDp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.UnfoldMore,
-                                    contentDescription = "Fast scroll",
-                                    tint = Color(0xFF141812),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthAnchorBar(
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    flatLabels: List<String>,
+    monthAnchors: List<Pair<String, Int>>,
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val currentLabel by remember(flatLabels) {
+        derivedStateOf {
+            if (flatLabels.isEmpty()) "" else flatLabels[gridState.firstVisibleItemIndex.coerceIn(0, flatLabels.lastIndex)]
+        }
+    }
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(monthAnchors, key = { it.first }) { (label, targetIndex) ->
+            FilterChip(
+                selected = currentLabel == label,
+                onClick = {
+                    coroutineScope.launch {
+                        gridState.scrollToItem(targetIndex)
+                    }
+                },
+                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = Color(0xFF1F261C),
+                    labelColor = Color(0xFFF8F6EF),
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FastScrollerOverlay(
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    flatLabels: List<String>,
+    totalGridItems: Int,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
+    val maxIndex = (totalGridItems - 1).coerceAtLeast(1)
+
+    var trackHeightPx by remember { mutableFloatStateOf(0f) }
+    var isDraggingBar by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    var showFastScroller by remember { mutableStateOf(false) }
+
+    LaunchedEffect(gridState.isScrollInProgress, isDraggingBar) {
+        if (gridState.isScrollInProgress || isDraggingBar) {
+            showFastScroller = true
+        } else if (showFastScroller) {
+            delay(1_500L)
+            showFastScroller = false
+        }
+    }
+
+    val scrollFraction by remember(maxIndex, totalGridItems) {
+        derivedStateOf {
+            if (totalGridItems <= 1) 0f
+            else (gridState.firstVisibleItemIndex.toFloat() / maxIndex.toFloat()).coerceIn(0f, 1f)
+        }
+    }
+    val activeFraction = if (isDraggingBar) dragFraction else scrollFraction
+    val activeLabel by remember(flatLabels, isDraggingBar) {
+        derivedStateOf {
+            if (flatLabels.isEmpty()) ""
+            else if (isDraggingBar) {
+                val idx = (dragFraction * (flatLabels.size - 1)).toInt().coerceIn(0, flatLabels.lastIndex)
+                flatLabels[idx]
+            } else {
+                flatLabels[gridState.firstVisibleItemIndex.coerceIn(0, flatLabels.lastIndex)]
+            }
+        }
+    }
+    val thumbHeightDp = 48.dp
+    val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
+    val usableTrackPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
+    val thumbOffsetY = (activeFraction * usableTrackPx).roundToInt()
+
+    Box(modifier = modifier) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showFastScroller,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(34.dp)
+                    .padding(vertical = 8.dp)
+                    .onSizeChanged { trackHeightPx = it.height.toFloat() }
+                    .pointerInput(totalGridItems, usableTrackPx) {
+                        detectTapGestures { offset ->
+                            val f = ((offset.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
+                            dragFraction = f
+                            val target = (f * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
+                            coroutineScope.launch { gridState.scrollToItem(target) }
                         }
                     }
-                }
-
-                // Floating Month / Date bubble while dragging
-                if (isDraggingBar && activeLabel.isNotBlank()) {
-                    Surface(
-                        color = Color(0xF01B2118),
-                        shape = RoundedCornerShape(14.dp),
-                        shadowElevation = 8.dp,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(end = 42.dp, top = 8.dp)
-                            .offset { IntOffset(x = 0, y = thumbOffsetY) },
-                    ) {
-                        Text(
-                            text = activeLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFF8F6EF),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    .pointerInput(totalGridItems, usableTrackPx) {
+                        detectVerticalDragGestures(
+                            onDragStart = { offset ->
+                                isDraggingBar = true
+                                val f = ((offset.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
+                                dragFraction = f
+                                val target = (f * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
+                                coroutineScope.launch { gridState.scrollToItem(target) }
+                            },
+                            onDragEnd = { isDraggingBar = false },
+                            onDragCancel = { isDraggingBar = false },
+                            onVerticalDrag = { change, _ ->
+                                change.consume()
+                                val f = ((change.position.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
+                                dragFraction = f
+                                val target = (f * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
+                                coroutineScope.launch { gridState.scrollToItem(target) }
+                            },
+                        )
+                    },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 10.dp)
+                        .fillMaxHeight()
+                        .width(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color.White.copy(alpha = 0.22f)),
+                )
+                Surface(
+                    color = if (isDraggingBar) MaterialTheme.colorScheme.primary else Color(0xE6DCE5D4),
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset { IntOffset(x = 0, y = thumbOffsetY) }
+                        .size(width = 24.dp, height = thumbHeightDp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.UnfoldMore,
+                            contentDescription = "Fast scroll",
+                            tint = Color(0xFF141812),
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
+            }
+        }
+
+        if (isDraggingBar && activeLabel.isNotBlank()) {
+            Surface(
+                color = Color(0xF01B2118),
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 42.dp, top = 8.dp)
+                    .offset { IntOffset(x = 0, y = thumbOffsetY) },
+            ) {
+                Text(
+                    text = activeLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFF8F6EF),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
             }
         }
     }

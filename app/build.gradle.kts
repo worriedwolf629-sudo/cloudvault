@@ -43,7 +43,11 @@ android {
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
+      // Reuse the debug signing key for local release installs so in-place upgrades keep
+      // existing app data and match the Google OAuth SHA-1 configured for this device.
+      signingConfig = signingConfigs.getByName("debug")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }

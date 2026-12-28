@@ -79,6 +79,7 @@ import javax.inject.Inject
 data class GalleryDateGroup(
     val dateLabel: String,
     val items: List<FileRecordEntity>,
+    val itemIds: List<Long> = items.map { it.id },
 )
 
 data class PendingSingleDelete(
@@ -1351,6 +1352,7 @@ class GalleryViewModel @Inject constructor(
                 GalleryDateGroup(
                     dateLabel = date.format(formatter),
                     items = list,
+                    itemIds = list.map { it.id },
                 )
             }
     }

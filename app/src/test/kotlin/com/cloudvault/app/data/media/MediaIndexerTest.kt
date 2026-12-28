@@ -278,6 +278,10 @@ private class InMemoryFileRecordDao : FileRecordDao {
 
     override fun observeAll(): Flow<List<FileRecordEntity>> = rows
     override suspend fun getAll(): List<FileRecordEntity> = rows.value
+    override fun observeStatusAggregates() = rows.map { emptyList<com.cloudvault.app.data.local.dao.StatusAggregateRow>() }
+    override fun observeAccountUploadedAggregates() = rows.map { emptyList<com.cloudvault.app.data.local.dao.AccountUploadedRow>() }
+    override fun observeReclaimableFiles() = rows.map { emptyList<FileRecordEntity>() }
+    override suspend fun getReclaimableFilesNow(): List<FileRecordEntity> = emptyList()
     override fun observeByStatuses(statuses: List<FileStatus>) = rows.map { it.filter { r -> r.status in statuses } }
     override suspend fun getPendingOrFailed() = rows.value.filter { it.status == FileStatus.PENDING || it.status == FileStatus.FAILED }
     override fun observeByCategories(categories: List<MediaCategory>) = rows.map { it.filter { r -> r.category in categories } }

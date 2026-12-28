@@ -8,6 +8,10 @@ import android.os.Build
 import android.os.PersistableBundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,14 +22,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AltRoute
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -39,9 +54,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -49,9 +66,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.cloudvault.app.data.local.entity.FolderRouteEntity
 import com.cloudvault.app.domain.gallery.IntelligentClassificationMode
-import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.RoutingStrategy
 import com.cloudvault.app.domain.upload.UploadScheduleMode
 import com.cloudvault.app.domain.upload.UploadSchedulePolicy
@@ -69,6 +84,8 @@ fun SettingsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = state.userSettings
     val context = LocalContext.current
+    var expandedSection by rememberSaveable { mutableStateOf<String?>(null) }
+
     var clientIdInput by remember(settings.customGoogleClientId) {
         mutableStateOf(settings.customGoogleClientId)
     }
@@ -80,10 +97,13 @@ fun SettingsScreen(
     var thresholdInput by remember(settings.tieredThresholdMb) {
         mutableStateOf(settings.tieredThresholdMb.toString())
     }
-    var newFolderInput by remember { mutableStateOf("") }
     var showTelegramDialog by remember { mutableStateOf(false) }
     var showAccountsDialog by remember { mutableStateOf(false) }
     var showSetupGuides by remember { mutableStateOf(false) }
+
+    fun toggleSection(key: String) {
+        expandedSection = if (expandedSection == key) null else key
+    }
 
     val saveSnapshotLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -163,54 +183,49 @@ fun SettingsScreen(
         )
     }
 
+    val routingSummary = when (settings.routingStrategy) {
+        RoutingStrategy.SMART_TIERED -> "Smart Tiered • ${settings.tieredThresholdMb} MB"
+        RoutingStrategy.PRIORITY -> "Priority Order • 13 GB cap"
+        RoutingStrategy.MOST_FREE_SPACE -> "Most Free Space • 13 GB cap"
+    }
+    val scheduleSummary = when (settings.uploadScheduleMode) {
+        UploadScheduleMode.ALWAYS -> "Always auto-upload"
+        UploadScheduleMode.NIGHT_ONLY -> "Night: ${UploadSchedulePolicy.formatWindow(settings.uploadWindowStartHour, settings.uploadWindowEndHour)}"
+        UploadScheduleMode.MANUAL_ONLY -> "Manual only"
+    }
+    val rulesSummary = buildString {
+        append(if (settings.wifiOnly) "Wi-Fi only" else "Wi-Fi + mobile")
+        if (settings.chargingOnly) append(" • Charging")
+        if (settings.pauseAllUploads) append(" • Paused")
+        append(" • Encrypted")
+    }
+    val classificationMode = remember(settings.intelligentClassificationMode) {
+        runCatching { IntelligentClassificationMode.valueOf(settings.intelligentClassificationMode) }
+            .getOrDefault(IntelligentClassificationMode.OFF)
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item {
-            Text(
-                text = "Settings & Storage Manager",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "How to Connect Telegram & Google Drive",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    Text(
-                        text = "Follow easy numbered steps with direct links to set up Telegram, Google Drive, or Login Key.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { showSetupGuides = true }) {
-                            Text("Show Easy Steps")
-                        }
-                        OutlinedButton(onClick = { showTelegramDialog = true }) {
-                            Text("Connect Telegram")
-                        }
-                        OutlinedButton(onClick = { showAccountsDialog = true }) {
-                            Text("Manage Accounts")
-                        }
-                    }
-                }
+        item(key = "header") {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "Tap any section below to expand its options.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
+
         state.statusMessage?.let { msg ->
-            item {
+            item(key = "status_msg") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -224,571 +239,512 @@ fun SettingsScreen(
                 }
             }
         }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Destination Routing Policy",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    RoutingStrategy.entries.forEach { strategy ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = settings.routingStrategy == strategy,
-                                onClick = { viewModel.setRoutingStrategy(strategy) },
-                            )
-                            Text(
-                                text = when (strategy) {
-                                    RoutingStrategy.SMART_TIERED -> "Smart Tiered (least-used Drive under 13 GB cap; large/RAW/overflow -> Telegram)"
-                                    RoutingStrategy.PRIORITY -> "User priority order (switches to next Drive at 13 GB cap)"
-                                    RoutingStrategy.MOST_FREE_SPACE -> "Most free space (least used first — switches Drive at 13 GB)"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
+
+        item(key = "guide") {
+            SettingsAccordionCard(
+                icon = Icons.Rounded.HelpOutline,
+                title = "How to Connect & Guide",
+                summary = "Step-by-step Telegram & Google Drive setup",
+                expanded = expandedSection == "guide",
+                onToggle = { toggleSection("guide") },
+            ) {
+                Text(
+                    text = "Follow easy numbered steps with direct links to connect Telegram, Google Drive, or your Login Key.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showSetupGuides = true }) {
+                        Text("Show Easy Steps")
                     }
+                    OutlinedButton(onClick = { showTelegramDialog = true }) {
+                        Text("Connect Telegram")
+                    }
+                    OutlinedButton(onClick = { showAccountsDialog = true }) {
+                        Text("Manage Accounts")
+                    }
+                }
+            }
+        }
+
+        item(key = "routing") {
+            SettingsAccordionCard(
+                icon = Icons.Rounded.AltRoute,
+                title = "Destination Routing Policy",
+                summary = routingSummary,
+                expanded = expandedSection == "routing",
+                onToggle = { toggleSection("routing") },
+            ) {
+                RoutingStrategy.entries.forEach { strategy ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.setRoutingStrategy(strategy) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OutlinedTextField(
-                            value = thresholdInput,
-                            onValueChange = { thresholdInput = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("Drive threshold (MB)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
+                        RadioButton(
+                            selected = settings.routingStrategy == strategy,
+                            onClick = { viewModel.setRoutingStrategy(strategy) },
                         )
-                        OutlinedButton(
-                            onClick = {
-                                thresholdInput.toIntOrNull()?.let { viewModel.setTieredThresholdMb(it) }
+                        Text(
+                            text = when (strategy) {
+                                RoutingStrategy.SMART_TIERED -> "Smart Tiered (least-used Drive under 13 GB cap; large/RAW/overflow -> Telegram)"
+                                RoutingStrategy.PRIORITY -> "User priority order (switches to next Drive at 13 GB cap)"
+                                RoutingStrategy.MOST_FREE_SPACE -> "Most free space (least used first — switches Drive at 13 GB)"
                             },
-                        ) {
-                            Text("Apply")
-                        }
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                 }
-            }
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "When to Upload Queue",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium,
+                    OutlinedTextField(
+                        value = thresholdInput,
+                        onValueChange = { thresholdInput = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Drive threshold (MB)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        text = when (settings.uploadScheduleMode) {
-                            UploadScheduleMode.ALWAYS -> "Uploads start automatically when new files are found (respecting Wi-Fi & charging)."
-                            UploadScheduleMode.NIGHT_ONLY -> "Files wait in queue and upload only between ${UploadSchedulePolicy.formatWindow(settings.uploadWindowStartHour, settings.uploadWindowEndHour)}."
-                            UploadScheduleMode.MANUAL_ONLY -> "Never auto-uploads. Files stay in queue until you tap Upload Now."
+                    OutlinedButton(
+                        onClick = {
+                            thresholdInput.toIntOrNull()?.let { viewModel.setTieredThresholdMb(it) }
                         },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        UploadScheduleMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = settings.uploadScheduleMode == mode,
-                                onClick = { viewModel.setUploadScheduleMode(mode) },
-                                label = { Text(mode.label) },
-                            )
-                        }
-                    }
-                    if (settings.uploadScheduleMode == UploadScheduleMode.NIGHT_ONLY) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Start: ${UploadSchedulePolicy.formatHour(settings.uploadWindowStartHour)}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(onClick = { viewModel.setUploadWindow(settings.uploadWindowStartHour - 1, settings.uploadWindowEndHour) }) {
-                                    Text("−1h")
-                                }
-                                OutlinedButton(onClick = { viewModel.setUploadWindow(settings.uploadWindowStartHour + 1, settings.uploadWindowEndHour) }) {
-                                    Text("+1h")
-                                }
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "End: ${UploadSchedulePolicy.formatHour(settings.uploadWindowEndHour)}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(onClick = { viewModel.setUploadWindow(settings.uploadWindowStartHour, settings.uploadWindowEndHour - 1) }) {
-                                    Text("−1h")
-                                }
-                                OutlinedButton(onClick = { viewModel.setUploadWindow(settings.uploadWindowStartHour, settings.uploadWindowEndHour + 1) }) {
-                                    Text("+1h")
-                                }
-                            }
-                        }
+                    ) {
+                        Text("Apply")
                     }
                 }
             }
         }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = "Upload Rules & Security",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
+
+        item(key = "schedule") {
+            SettingsAccordionCard(
+                icon = Icons.Rounded.Schedule,
+                title = "When to Upload Queue",
+                summary = scheduleSummary,
+                expanded = expandedSection == "schedule",
+                onToggle = { toggleSection("schedule") },
+            ) {
+                Text(
+                    text = when (settings.uploadScheduleMode) {
+                        UploadScheduleMode.ALWAYS -> "Uploads start automatically when new files are found (respecting Wi-Fi & charging)."
+                        UploadScheduleMode.NIGHT_ONLY -> "Files wait in queue and upload only between ${UploadSchedulePolicy.formatWindow(settings.uploadWindowStartHour, settings.uploadWindowEndHour)}."
+                        UploadScheduleMode.MANUAL_ONLY -> "Never auto-uploads. Files stay in queue until you tap Upload Now."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    UploadScheduleMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = settings.uploadScheduleMode == mode,
+                            onClick = { viewModel.setUploadScheduleMode(mode) },
+                            label = { Text(mode.label) },
+                        )
+                    }
+                }
+                if (settings.uploadScheduleMode == UploadScheduleMode.NIGHT_ONLY) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Auto-queue all photos, videos & files",
+                            text = "Start: ${UploadSchedulePolicy.formatHour(settings.uploadWindowStartHour)}",
                             style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
                         )
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = MaterialTheme.shapes.small,
-                        ) {
-                            Text(
-                                text = "ALWAYS ON",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = { viewModel.setUploadWindow(settings.uploadWindowStartHour - 1, settings.uploadWindowEndHour) }) {
+                                Text("−1h")
+                            }
+                            OutlinedButton(onClick = { viewModel.setUploadWindow(settings.uploadWindowStartHour + 1, settings.uploadWindowEndHour) }) {
+                                Text("+1h")
+                            }
                         }
                     }
-                    RuleSwitchRow(
-                        label = "Wi-Fi only",
-                        checked = settings.wifiOnly,
-                        onCheckedChange = viewModel::setWifiOnly,
-                    )
-                    RuleSwitchRow(
-                        label = "Charging only",
-                        checked = settings.chargingOnly,
-                        onCheckedChange = viewModel::setChargingOnly,
-                    )
-                    RuleSwitchRow(
-                        label = "Pause all uploads",
-                        checked = settings.pauseAllUploads,
-                        onCheckedChange = viewModel::setPauseAllUploads,
-                    )
-                    RuleSwitchRow(
-                        label = "Upload WebP thumbnails to Drive pool",
-                        checked = settings.uploadThumbnailsToCloud,
-                        onCheckedChange = viewModel::setUploadThumbnailsToCloud,
-                    )
-                    RuleSwitchRow(
-                        label = "Auto encrypted DB snapshot backup",
-                        checked = settings.autoSnapshotEnabled,
-                        onCheckedChange = viewModel::setAutoSnapshotEnabled,
-                    )
-                    RuleSwitchRow(
-                        label = "Strict safe-delete (download & re-hash)",
-                        checked = settings.strictDeleteVerification,
-                        onCheckedChange = viewModel::setStrictDeleteVerification,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "End: ${UploadSchedulePolicy.formatHour(settings.uploadWindowEndHour)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = { viewModel.setUploadWindow(settings.uploadWindowStartHour, settings.uploadWindowEndHour - 1) }) {
+                                Text("−1h")
+                            }
+                            OutlinedButton(onClick = { viewModel.setUploadWindow(settings.uploadWindowStartHour, settings.uploadWindowEndHour + 1) }) {
+                                Text("+1h")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "rules") {
+            SettingsAccordionCard(
+                icon = Icons.Rounded.Shield,
+                title = "Upload Rules & Security",
+                summary = rulesSummary,
+                expanded = expandedSection == "rules",
+                onToggle = { toggleSection("rules") },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Auto-queue all photos, videos & files",
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                     Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = MaterialTheme.shapes.small,
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Lock, contentDescription = null)
-                                    Text(
-                                        text = "Privacy Encryption",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primary,
-                                    shape = MaterialTheme.shapes.small,
-                                ) {
-                                    Text(
-                                        text = "ALWAYS ON",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "Every file, filename, and thumbnail is encrypted (AES-256-GCM) on your phone before upload. Telegram and Google Drive only receive scrambled data.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                text = "Save your Recovery Key somewhere safe. Without it, even you cannot unlock cloud backups after a phone reset or reinstall.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            val revealedKey = state.recoveryKeyB64
-                            if (revealedKey != null) {
-                                OutlinedTextField(
-                                    value = revealedKey,
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    label = { Text("Your Recovery Key") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            val clip = ClipData.newPlainText("CloudVault Recovery Key", revealedKey)
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                clip.description.extras = PersistableBundle().apply {
-                                                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-                                                }
-                                            }
-                                            cm.setPrimaryClip(clip)
-                                        },
-                                    ) {
-                                        Text("Copy Key")
-                                    }
-                                    OutlinedButton(onClick = { viewModel.hideRecoveryKey() }) {
-                                        Text("Hide")
-                                    }
-                                }
-                            } else {
-                                OutlinedButton(onClick = { viewModel.revealRecoveryKey() }) {
-                                    Text("Show / Back Up Recovery Key")
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                OutlinedTextField(
-                                    value = recoveryKeyInput,
-                                    onValueChange = { recoveryKeyInput = it },
-                                    label = { Text("Restore Recovery Key") },
-                                    visualTransformation = PasswordVisualTransformation(),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                OutlinedButton(
-                                    onClick = { showImportKeyConfirm = true },
-                                    enabled = recoveryKeyInput.trim().length >= 20,
-                                ) {
-                                    Text("Import")
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                OutlinedTextField(
-                                    value = passphraseInput,
-                                    onValueChange = { passphraseInput = it },
-                                    label = { Text("Optional Passphrase Key") },
-                                    visualTransformation = PasswordVisualTransformation(),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                OutlinedButton(
-                                    onClick = { showPassphraseConfirm = true },
-                                    enabled = passphraseInput.length >= 6,
-                                ) {
-                                    Text("Set")
-                                }
-                            }
-                        }
+                        Text(
+                            text = "ALWAYS ON",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
                     }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                }
+                RuleSwitchRow(
+                    label = "Wi-Fi only",
+                    checked = settings.wifiOnly,
+                    onCheckedChange = viewModel::setWifiOnly,
+                )
+                RuleSwitchRow(
+                    label = "Charging only",
+                    checked = settings.chargingOnly,
+                    onCheckedChange = viewModel::setChargingOnly,
+                )
+                RuleSwitchRow(
+                    label = "Pause all uploads",
+                    checked = settings.pauseAllUploads,
+                    onCheckedChange = viewModel::setPauseAllUploads,
+                )
+                RuleSwitchRow(
+                    label = "Upload WebP thumbnails to Drive pool",
+                    checked = settings.uploadThumbnailsToCloud,
+                    onCheckedChange = viewModel::setUploadThumbnailsToCloud,
+                )
+                RuleSwitchRow(
+                    label = "Auto encrypted DB snapshot backup",
+                    checked = settings.autoSnapshotEnabled,
+                    onCheckedChange = viewModel::setAutoSnapshotEnabled,
+                )
+                RuleSwitchRow(
+                    label = "Strict safe-delete (download & re-hash)",
+                    checked = settings.strictDeleteVerification,
+                    onCheckedChange = viewModel::setStrictDeleteVerification,
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Max parallel uploads:", style = MaterialTheme.typography.bodyMedium)
-                        listOf(1, 2, 3, 4).forEach { n ->
-                            FilterChip(
-                                selected = settings.maxConcurrentUploads == n,
-                                onClick = { viewModel.setMaxConcurrentUploads(n) },
-                                label = { Text("$n") },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Lost Phone / New Phone Recovery",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                    Text(
-                        text = "CloudVault has no central login or password server — only you hold your keys. On a new phone, you get back every file that was already backed up (un-uploaded files stay only on the old phone).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                    Text(
-                        text = "1. Set a memorable Vault Password above (or save your Recovery Key).\n2. On a new phone, tap Log In & Restore (Telegram Phone + OTP), then enter your Vault Password.\n3. Or tap Restore Backup File to restore from a saved cloudvault_snapshot_*.enc.json file.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { showTelegramDialog = true }) {
-                            Text("Log In & Restore")
-                        }
-                        OutlinedButton(onClick = { viewModel.exportEncryptedSnapshot() }) {
-                            Text("Backup to Cloud")
-                        }
-                        OutlinedButton(onClick = { saveSnapshotLauncher.launch("cloudvault_snapshot.enc.json") }) {
-                            Text("Save Backup File")
-                        }
-                        OutlinedButton(onClick = { restoreSnapshotLauncher.launch(arrayOf("application/json", "*/*")) }) {
-                            Text("Restore Backup File")
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "Battery, Cache & Queue Controls",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "Max concurrent uploads (1–2 keeps scrolling & phone cool):",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1, 2).forEach { count ->
-                            FilterChip(
-                                selected = settings.maxConcurrentUploads == count,
-                                onClick = { viewModel.setMaxConcurrentUploads(count) },
-                                label = { Text("$count worker${if (count > 1) "s" else ""}") },
-                            )
-                        }
-                    }
-                    Text(
-                        text = "Cloud audio & media LRU cache limit:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(100, 200, 500).forEach { mb ->
-                            FilterChip(
-                                selected = settings.audioCacheMaxMb == mb,
-                                onClick = { viewModel.setAudioCacheMaxMb(mb) },
-                                label = { Text("$mb MB") },
-                            )
-                        }
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { viewModel.setPauseAllUploads(!settings.pauseAllUploads) }) {
-                            Text(if (settings.pauseAllUploads) "Resume Queue" else "Pause All")
-                        }
-                        OutlinedButton(onClick = viewModel::clearPendingQueue) {
-                            Text("Clear Pending Queue")
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Intelligent Classification (Battery-Safe)",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "Folder albums (Camera, Screenshots, WhatsApp, Telegram) use zero AI and zero extra battery. Optional smart category tagging never runs while scrolling or on low battery.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    IntelligentClassificationMode.entries.forEach { mode ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(
-                                selected = settings.intelligentClassificationMode == mode.name,
-                                onClick = { viewModel.setIntelligentClassificationMode(mode.name) },
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Rounded.Lock, contentDescription = null)
+                                Text(
+                                    text = "Privacy Encryption",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.primary,
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Text(
+                                    text = "ALWAYS ON",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Every file, filename, and thumbnail is encrypted (AES-256-GCM) on your phone before upload. Telegram and Google Drive only receive scrambled data.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "Save your Recovery Key somewhere safe. Without it, even you cannot unlock cloud backups after a phone reset or reinstall.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        val revealedKey = state.recoveryKeyB64
+                        if (revealedKey != null) {
+                            OutlinedTextField(
+                                value = revealedKey,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Your Recovery Key") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                            Column {
-                                Text(mode.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                Text(mode.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        val clip = ClipData.newPlainText("CloudVault Recovery Key", revealedKey)
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            clip.description.extras = PersistableBundle().apply {
+                                                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                            }
+                                        }
+                                        cm.setPrimaryClip(clip)
+                                    },
+                                ) {
+                                    Text("Copy Key")
+                                }
+                                OutlinedButton(onClick = { viewModel.hideRecoveryKey() }) {
+                                    Text("Hide")
+                                }
+                            }
+                        } else {
+                            OutlinedButton(onClick = { viewModel.revealRecoveryKey() }) {
+                                Text("Show / Back Up Recovery Key")
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = recoveryKeyInput,
+                                onValueChange = { recoveryKeyInput = it },
+                                label = { Text("Restore Recovery Key") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedButton(
+                                onClick = { showImportKeyConfirm = true },
+                                enabled = recoveryKeyInput.trim().length >= 20,
+                            ) {
+                                Text("Import")
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = passphraseInput,
+                                onValueChange = { passphraseInput = it },
+                                label = { Text("Optional Passphrase Key") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedButton(
+                                onClick = { showPassphraseConfirm = true },
+                                enabled = passphraseInput.length >= 6,
+                            ) {
+                                Text("Set")
                             }
                         }
                     }
                 }
             }
         }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "Folders to Auto-Sync & Destinations",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
+
+        item(key = "recovery") {
+            SettingsAccordionCard(
+                icon = Icons.Rounded.Restore,
+                title = "Lost Phone / New Phone Recovery",
+                summary = "Backup snapshot & restore on another phone",
+                expanded = expandedSection == "recovery",
+                onToggle = { toggleSection("recovery") },
+            ) {
+                Text(
+                    text = "CloudVault has no central login or password server — only you hold your keys. On a new phone, you get back every file that was already backed up (un-uploaded files stay only on the old phone).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "1. Set a memorable Vault Password under Upload Rules & Security (or save your Recovery Key).\n2. On a new phone, tap Log In & Restore (Telegram Phone + OTP), then enter your Vault Password.\n3. Or tap Restore Backup File to restore from a saved cloudvault_snapshot_*.enc.json file.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showTelegramDialog = true }) {
+                        Text("Log In & Restore")
+                    }
+                    OutlinedButton(onClick = { viewModel.exportEncryptedSnapshot() }) {
+                        Text("Backup to Cloud")
+                    }
+                    OutlinedButton(onClick = { saveSnapshotLauncher.launch("cloudvault_snapshot.enc.json") }) {
+                        Text("Save Backup File")
+                    }
+                    OutlinedButton(onClick = { restoreSnapshotLauncher.launch(arrayOf("application/json", "*/*")) }) {
+                        Text("Restore Backup File")
+                    }
+                }
+            }
+        }
+
+        item(key = "battery") {
+            SettingsAccordionCard(
+                icon = Icons.Rounded.BatterySaver,
+                title = "Battery, Cache & Queue Controls",
+                summary = "${settings.maxConcurrentUploads} worker${if (settings.maxConcurrentUploads > 1) "s" else ""} • ${settings.audioCacheMaxMb} MB cache",
+                expanded = expandedSection == "battery",
+                onToggle = { toggleSection("battery") },
+            ) {
+                Text(
+                    text = "Max concurrent uploads (1–2 keeps scrolling & phone cool):",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1, 2).forEach { count ->
+                        FilterChip(
+                            selected = settings.maxConcurrentUploads == count,
+                            onClick = { viewModel.setMaxConcurrentUploads(count) },
+                            label = { Text("$count worker${if (count > 1) "s" else ""}") },
+                        )
+                    }
+                }
+                Text(
+                    text = "Cloud audio & media LRU cache limit:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(100, 200, 500).forEach { mb ->
+                        FilterChip(
+                            selected = settings.audioCacheMaxMb == mb,
+                            onClick = { viewModel.setAudioCacheMaxMb(mb) },
+                            label = { Text("$mb MB") },
+                        )
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { viewModel.setPauseAllUploads(!settings.pauseAllUploads) }) {
+                        Text(if (settings.pauseAllUploads) "Resume Queue" else "Pause All")
+                    }
+                    if (!PermissionHelper.isIgnoringBatteryOptimizations(context)) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(PermissionHelper.batteryOptimizationIntent(context))
+                                }
+                            },
+                        ) {
+                            Text("Battery Exemption")
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "classification") {
+            SettingsAccordionCard(
+                icon = Icons.Rounded.AutoAwesome,
+                title = "Intelligent Classification",
+                summary = classificationMode.label,
+                expanded = expandedSection == "classification",
+                onToggle = { toggleSection("classification") },
+            ) {
+                Text(
+                    text = "Folder albums (Camera, Screenshots, WhatsApp, Telegram) use zero AI and zero extra battery. Optional smart category tagging never runs while scrolling or on low battery.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                IntelligentClassificationMode.entries.forEach { mode ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.setIntelligentClassificationMode(mode.name) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OutlinedTextField(
-                            value = newFolderInput,
-                            onValueChange = { newFolderInput = it },
-                            label = { Text("Add folder keyword") },
-                            placeholder = { Text("Screenshots") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
+                        RadioButton(
+                            selected = settings.intelligentClassificationMode == mode.name,
+                            onClick = { viewModel.setIntelligentClassificationMode(mode.name) },
                         )
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.addFolderRoute(newFolderInput, BackendType.TELEGRAM)
-                                newFolderInput = ""
-                            },
-                        ) {
-                            Text("Add")
+                        Column {
+                            Text(mode.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(mode.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
         }
-        items(state.folderRoutes, key = { it.folderKey }) { route ->
-            FolderRouteCard(
-                route = route,
-                onToggleEnabled = { viewModel.setFolderRouteEnabled(route, it) },
-                onSelectBackend = { viewModel.setFolderRouteBackend(route, it) },
-            )
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "BYO Credentials, Snapshots & Actions",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = "Phone storage: ${settings.phoneStorageTier} • Sources: ${settings.preferredSources.joinToString()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = clientIdInput,
-                        onValueChange = { clientIdInput = it },
-                        label = { Text("Custom Google Web Client ID") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = clientSecretInput,
-                        onValueChange = { clientSecretInput = it },
-                        label = { Text("Custom Google Client Secret (encrypted)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { showAccountsDialog = true }) {
-                            Text("Manage Accounts")
-                        }
-                        OutlinedButton(onClick = { showTelegramDialog = true }) {
-                            Text("Connect Telegram")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.setCustomGoogleCredentials(clientIdInput, clientSecretInput)
-                                clientSecretInput = ""
-                            },
-                        ) {
-                            Text("Save Google Key")
-                        }
-                        OutlinedButton(onClick = { viewModel.exportEncryptedSnapshot() }) {
-                            Text("Backup DB Snapshot")
-                        }
-                        OutlinedButton(onClick = { viewModel.triggerMediaScan() }) {
-                            Text("Scan Media Now")
-                        }
-                        if (!PermissionHelper.isIgnoringBatteryOptimizations(context)) {
-                            OutlinedButton(
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(PermissionHelper.batteryOptimizationIntent(context))
-                                    }
-                                },
-                            ) {
-                                Text("Battery Exemption")
-                            }
-                        }
-                        OutlinedButton(onClick = { viewModel.reopenWalkthrough() }) {
-                            Text("Replay Setup Walkthrough")
-                        }
+
+        item(key = "advanced") {
+            SettingsAccordionCard(
+                icon = Icons.Rounded.Key,
+                title = "BYO Credentials & Actions",
+                summary = if (settings.customGoogleClientId.isNotBlank()) "Custom Google key saved" else "Custom Google key, snapshot & scan",
+                expanded = expandedSection == "advanced",
+                onToggle = { toggleSection("advanced") },
+            ) {
+                Text(
+                    text = "Phone storage: ${settings.phoneStorageTier} • Sources: ${settings.preferredSources.joinToString()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = clientIdInput,
+                    onValueChange = { clientIdInput = it },
+                    label = { Text("Custom Google Web Client ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = clientSecretInput,
+                    onValueChange = { clientSecretInput = it },
+                    label = { Text("Custom Google Client Secret (encrypted)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.setCustomGoogleCredentials(clientIdInput, clientSecretInput)
+                            clientSecretInput = ""
+                        },
+                    ) {
+                        Text("Save Google Key")
+                    }
+                    OutlinedButton(onClick = { viewModel.exportEncryptedSnapshot() }) {
+                        Text("Backup DB Snapshot")
+                    }
+                    OutlinedButton(onClick = { viewModel.triggerMediaScan() }) {
+                        Text("Scan Media Now")
+                    }
+                    OutlinedButton(onClick = { viewModel.reopenWalkthrough() }) {
+                        Text("Replay Setup Walkthrough")
                     }
                 }
             }
@@ -796,45 +752,69 @@ fun SettingsScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FolderRouteCard(
-    route: FolderRouteEntity,
-    onToggleEnabled: (Boolean) -> Unit,
-    onSelectBackend: (BackendType?) -> Unit,
+private fun SettingsAccordionCard(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column {
-                    Text(route.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text("Match key: \"${route.folderKey}\"", style = MaterialTheme.typography.bodySmall)
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                Switch(checked = route.isEnabled, onCheckedChange = onToggleEnabled)
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = route.preferredBackendType == null,
-                    onClick = { onSelectBackend(null) },
-                    label = { Text("Auto Router") },
-                )
-                FilterChip(
-                    selected = route.preferredBackendType == BackendType.TELEGRAM,
-                    onClick = { onSelectBackend(BackendType.TELEGRAM) },
-                    label = { Text("Telegram") },
-                )
-                FilterChip(
-                    selected = route.preferredBackendType == BackendType.GOOGLE_DRIVE,
-                    onClick = { onSelectBackend(BackendType.GOOGLE_DRIVE) },
-                    label = { Text("Google Drive") },
-                )
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(),
+                exit = shrinkVertically(),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        content()
+                    }
+                }
             }
         }
     }

@@ -4,8 +4,10 @@ import android.app.PendingIntent
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cloudvault.app.data.local.dao.AccountUploadedRow
 import com.cloudvault.app.data.local.dao.BackendAccountDao
 import com.cloudvault.app.data.local.dao.FileRecordDao
+import com.cloudvault.app.data.local.dao.StatusAggregateRow
 import com.cloudvault.app.data.local.dao.SyncQueueDao
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
@@ -23,12 +25,14 @@ import com.cloudvault.app.domain.upload.UploadScheduleMode
 import com.cloudvault.app.worker.UploadScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -95,19 +99,23 @@ class DashboardViewModel @Inject constructor(
 
     val uiState: StateFlow<DashboardUiState> = combine(
         backendAccountDao.observeAll(),
-        fileRecordDao.observeAll(),
+        fileRecordDao.observeStatusAggregates(),
+        fileRecordDao.observeAccountUploadedAggregates(),
+        fileRecordDao.observeReclaimableFiles(),
         appPreferences.settings,
-    ) { accounts, files, settings ->
+    ) { accounts, statusRows, accountRows, reclaimableFiles, settings ->
         buildState(
             accounts = accounts,
-            files = files,
+            statusRows = statusRows,
+            accountRows = accountRows,
+            reclaimableFiles = reclaimableFiles,
             isPaused = settings.pauseAllUploads,
             wifiOnly = settings.wifiOnly,
             scheduleMode = settings.uploadScheduleMode,
             startHour = settings.uploadWindowStartHour,
             endHour = settings.uploadWindowEndHour,
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = DashboardUiState(),
@@ -195,30 +203,40 @@ class DashboardViewModel @Inject constructor(
 
     private fun buildState(
         accounts: List<BackendAccountEntity>,
-        files: List<FileRecordEntity>,
+        statusRows: List<StatusAggregateRow>,
+        accountRows: List<AccountUploadedRow>,
+        reclaimableFiles: List<FileRecordEntity>,
         isPaused: Boolean,
         wifiOnly: Boolean,
         scheduleMode: UploadScheduleMode,
         startHour: Int,
         endHour: Int,
     ): DashboardUiState {
-        val uploaded = files.filter { it.status == FileStatus.UPLOADED }
-        val pendingItems = files.filter { it.status == FileStatus.PENDING || it.status == FileStatus.UPLOADING }
-        val failedItems = files.filter { it.status == FileStatus.FAILED }
-        val pending = pendingItems.size
-        val pendingBytes = pendingItems.sumOf { (it.sizeBytes - it.bytesUploaded).coerceAtLeast(0L) }
-        val failed = failedItems.size
-        val failedBytes = failedItems.sumOf { it.sizeBytes.coerceAtLeast(0L) }
-        val reclaimableFiles = uploaded.filter { !it.localDeleted }
+        val byStatus = statusRows.associateBy { it.status }
+        val uploadedRow = byStatus[FileStatus.UPLOADED]
+        val pendingRow = byStatus[FileStatus.PENDING]
+        val uploadingRow = byStatus[FileStatus.UPLOADING]
+        val failedRow = byStatus[FileStatus.FAILED]
+
+        val uploadedCount = uploadedRow?.fileCount ?: 0
+        val uploadedBytesSum = uploadedRow?.totalBytes ?: 0L
+        val pending = (pendingRow?.fileCount ?: 0) + (uploadingRow?.fileCount ?: 0)
+        val pendingBytes = ((pendingRow?.totalBytes ?: 0L) - (pendingRow?.uploadedBytes ?: 0L)).coerceAtLeast(0L) +
+            ((uploadingRow?.totalBytes ?: 0L) - (uploadingRow?.uploadedBytes ?: 0L)).coerceAtLeast(0L)
+        val failed = failedRow?.fileCount ?: 0
+        val failedBytes = failedRow?.totalBytes ?: 0L
         val reclaimable = reclaimableFiles.sumOf { it.sizeBytes }
         val accountsById = accounts.associateBy { it.id }
+        val uploadedByAccountId = accountRows.mapNotNull { row ->
+            row.accountId?.let { it to row }
+        }.toMap()
 
         val perAccountAppBytes = accounts.associate { account ->
-            val filesSum = uploaded.filter { it.targetAccountId == account.id }.sumOf { it.sizeBytes }
+            val filesSum = uploadedByAccountId[account.id]?.totalBytes ?: 0L
             account.id to maxOf(account.appUsedBytes, filesSum)
         }
         val totalAppStored = maxOf(
-            uploaded.sumOf { it.sizeBytes },
+            uploadedBytesSum,
             perAccountAppBytes.values.sum(),
         )
 
@@ -236,17 +254,17 @@ class DashboardViewModel @Inject constructor(
             .filter { it != BackendType.FAKE || accounts.any { acc -> acc.backendType == BackendType.FAKE } }
             .map { type ->
                 val matchingAccounts = accounts.filter { it.backendType == type }
-                val matchingFiles = uploaded.filter { accountsById[it.targetAccountId]?.backendType == type }
+                val matchingRows = accountRows.filter { accountsById[it.accountId]?.backendType == type }
                 val trackedBytes = maxOf(
                     matchingAccounts.sumOf { it.appUsedBytes },
-                    matchingFiles.sumOf { it.sizeBytes },
+                    matchingRows.sumOf { it.totalBytes },
                 )
                 BackendUsageSummary(
                     backendType = type,
                     accountCount = matchingAccounts.size,
                     appUploadedBytes = trackedBytes,
                     realUsedBytes = matchingAccounts.sumOf { it.usedBytes },
-                    fileCount = matchingFiles.size,
+                    fileCount = matchingRows.sumOf { it.fileCount },
                 )
             }
 
@@ -256,7 +274,7 @@ class DashboardViewModel @Inject constructor(
             accountBreakdowns = accountBreakdowns,
             backendSummaries = backendSummaries,
             totalUploadedBytes = totalAppStored,
-            uploadedCount = uploaded.size,
+            uploadedCount = uploadedCount,
             pendingCount = pending,
             pendingBytes = pendingBytes,
             failedCount = failed,

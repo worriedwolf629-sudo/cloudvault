@@ -74,7 +74,9 @@ class CloudVaultApp : Application(), Configuration.Provider, SingletonImageLoade
 
     override fun onCreate() {
         super.onCreate()
+        // Keep cold start instant: register observers, WorkManager, and DB promotion off the main thread.
         appScope.launch {
+            mediaStoreObserverManager.startObservingAndSchedulePeriodicScan()
             appPreferences.ensureAutoQueueDefaultEnabledOnce()
             val unqueuedIds = fileRecordDao.getAllLocalOnlyIds()
             if (unqueuedIds.isNotEmpty()) {
@@ -93,6 +95,5 @@ class CloudVaultApp : Application(), Configuration.Provider, SingletonImageLoade
                 uploadScheduler.enqueueUploads(ignorePause = false)
             }
         }
-        mediaStoreObserverManager.startObservingAndSchedulePeriodicScan()
     }
 }

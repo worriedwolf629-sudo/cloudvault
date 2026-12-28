@@ -270,7 +270,7 @@ internal fun ScreenshotOrganizerView(
                         }
                     }
                 } else {
-                    items(grid.items, key = { it.assetId }) { shot ->
+                    items(grid.items, key = { it.assetId }, contentType = { "screenshot_tile" }) { shot ->
                         val isSelected = shot.assetId in selectedIds
                         SelectableTileFrame(
                             isSelectionMode = isSelectionMode,

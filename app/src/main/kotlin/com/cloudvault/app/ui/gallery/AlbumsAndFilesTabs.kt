@@ -522,7 +522,7 @@ private fun AlbumDetailView(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            items(state.items, key = { it.id }) { item ->
+            items(state.items, key = { it.id }, contentType = { "media_tile" }) { item ->
                 val isSelected = item.id in selectedIds
                 val isVisual = item.category == MediaCategory.IMAGE || item.category == MediaCategory.VIDEO
                 SelectableTileFrame(
@@ -535,7 +535,8 @@ private fun AlbumDetailView(
                         val req = remember(item.id, thumbModel, item.sha256) {
                             ImageRequest.Builder(context)
                                 .data(thumbModel)
-                                .size(280)
+                                .size(256)
+                                .precision(coil3.size.Precision.INEXACT)
                                 .memoryCacheKey("thumb_${item.sha256}")
                                 .diskCacheKey("thumb_${item.sha256}")
                                 .crossfade(false)

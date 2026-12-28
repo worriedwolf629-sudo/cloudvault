@@ -27,6 +27,19 @@ data class FolderCountRow(
     val latestAddedSeconds: Long,
 )
 
+data class StatusAggregateRow(
+    val status: FileStatus,
+    val fileCount: Int,
+    val totalBytes: Long,
+    val uploadedBytes: Long,
+)
+
+data class AccountUploadedRow(
+    val accountId: Long?,
+    val fileCount: Int,
+    val totalBytes: Long,
+)
+
 @Dao
 interface FileRecordDao {
     @Query("SELECT * FROM file_records ORDER BY dateAddedSeconds DESC, id DESC")
@@ -34,6 +47,36 @@ interface FileRecordDao {
 
     @Query("SELECT * FROM file_records ORDER BY dateAddedSeconds DESC, id DESC")
     suspend fun getAll(): List<FileRecordEntity>
+
+    @Query(
+        """
+        SELECT status,
+               COUNT(*) AS fileCount,
+               COALESCE(SUM(sizeBytes), 0) AS totalBytes,
+               COALESCE(SUM(bytesUploaded), 0) AS uploadedBytes
+        FROM file_records
+        GROUP BY status
+        """,
+    )
+    fun observeStatusAggregates(): Flow<List<StatusAggregateRow>>
+
+    @Query(
+        """
+        SELECT targetAccountId AS accountId,
+               COUNT(*) AS fileCount,
+               COALESCE(SUM(sizeBytes), 0) AS totalBytes
+        FROM file_records
+        WHERE status = 'UPLOADED'
+        GROUP BY targetAccountId
+        """,
+    )
+    fun observeAccountUploadedAggregates(): Flow<List<AccountUploadedRow>>
+
+    @Query("SELECT * FROM file_records WHERE status = 'UPLOADED' AND localDeleted = 0 ORDER BY dateAddedSeconds DESC, id DESC")
+    fun observeReclaimableFiles(): Flow<List<FileRecordEntity>>
+
+    @Query("SELECT * FROM file_records WHERE status = 'UPLOADED' AND localDeleted = 0")
+    suspend fun getReclaimableFilesNow(): List<FileRecordEntity>
 
     @Query("SELECT * FROM file_records WHERE status IN (:statuses) ORDER BY createdAtMillis ASC, id ASC")
     fun observeByStatuses(statuses: List<FileStatus>): Flow<List<FileRecordEntity>>

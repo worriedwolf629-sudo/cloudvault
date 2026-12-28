@@ -12,6 +12,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -40,19 +41,20 @@ class MainActivity : ComponentActivity() {
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
+                    val scrimBrush = remember {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0x550F140E),
+                                Color(0x3D182618),
+                                Color(0x88131912),
+                                Color(0xC20E120D),
+                            ),
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color(0x550F140E),
-                                        Color(0x3D182618),
-                                        Color(0x88131912),
-                                        Color(0xC20E120D),
-                                    ),
-                                ),
-                            ),
+                            .background(scrimBrush),
                     )
                     Surface(
                         modifier = Modifier.fillMaxSize(),
