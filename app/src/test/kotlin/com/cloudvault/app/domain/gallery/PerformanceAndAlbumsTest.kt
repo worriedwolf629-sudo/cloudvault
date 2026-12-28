@@ -86,8 +86,18 @@ class PerformanceAndAlbumsTest {
         val qLarge = AlbumGrouping.buildPagedQuery(
             rawBucketNames = listOf("Screenshots"),
             screenshotSubFilter = ScreenshotSubFilter.LARGE,
+            mediaOnly = true,
         )
         assertTrue(qLarge.sql.contains("sizeBytes > ?"))
+        assertTrue(qLarge.sql.contains("category IN ('IMAGE', 'VIDEO')"))
+        assertTrue(!qLarge.sql.contains("category = 'DOCUMENT'"))
+
+        val qAlbumCount = AlbumGrouping.buildCountQuery(
+            rawBucketNames = listOf("Camera"),
+            mediaOnly = true,
+        )
+        assertTrue(qAlbumCount.sql.contains("category IN ('IMAGE', 'VIDEO')"))
+        assertTrue(!qAlbumCount.sql.contains("category = 'DOCUMENT'"))
     }
 
     @Test

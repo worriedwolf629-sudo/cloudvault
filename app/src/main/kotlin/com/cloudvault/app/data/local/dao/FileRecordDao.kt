@@ -194,18 +194,19 @@ interface FileRecordDao {
             COALESCE(SUM(sizeBytes), 0) AS totalBytes,
             COALESCE(MAX(dateAddedSeconds), 0) AS latestAddedSeconds,
             SUM(CASE WHEN status = 'UPLOADED' AND localDeleted = 1 THEN 1 ELSE 0 END) AS cloudOnlyCount,
-            COALESCE(MAX(CASE WHEN category IN ('IMAGE', 'VIDEO') THEN id ELSE 0 END), MAX(id)) AS coverId
+            MAX(id) AS coverId
         FROM file_records
+        WHERE category IN ('IMAGE', 'VIDEO')
         GROUP BY albumName
         ORDER BY itemCount DESC, latestAddedSeconds DESC
         """,
     )
     fun observeAlbumBuckets(): Flow<List<AlbumBucketRow>>
 
-    @Query("SELECT COUNT(*) FROM file_records WHERE status = 'UPLOADED' AND localDeleted = 1")
+    @Query("SELECT COUNT(*) FROM file_records WHERE status = 'UPLOADED' AND localDeleted = 1 AND category IN ('IMAGE', 'VIDEO')")
     fun observeCloudOnlyCount(): Flow<Int>
 
-    @Query("SELECT id FROM file_records WHERE status = 'UPLOADED' AND localDeleted = 1 ORDER BY dateAddedSeconds DESC LIMIT 1")
+    @Query("SELECT id FROM file_records WHERE status = 'UPLOADED' AND localDeleted = 1 AND category IN ('IMAGE', 'VIDEO') ORDER BY dateAddedSeconds DESC LIMIT 1")
     suspend fun getLatestCloudOnlyCoverId(): Long?
 
     @Query("UPDATE file_records SET fileName = :newFileName, updatedAtMillis = :updatedAt WHERE id = :id")

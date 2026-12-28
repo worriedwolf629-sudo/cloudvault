@@ -390,6 +390,7 @@ class GalleryViewModel @Inject constructor(
                 rawBucketNames = if (album.isCloudOnly) null else album.rawBucketNames,
                 cloudOnlyOnly = album.isCloudOnly,
                 screenshotSubFilter = if (album.isScreenshots) subFilter else ScreenshotSubFilter.ALL,
+                mediaOnly = true,
                 limit = PAGE_SIZE,
                 offset = existing.size,
             )
@@ -397,6 +398,7 @@ class GalleryViewModel @Inject constructor(
                 rawBucketNames = if (album.isCloudOnly) null else album.rawBucketNames,
                 cloudOnlyOnly = album.isCloudOnly,
                 screenshotSubFilter = if (album.isScreenshots) subFilter else ScreenshotSubFilter.ALL,
+                mediaOnly = true,
             )
             fileRecordDao.queryRaw(q) to fileRecordDao.countRaw(c)
         }
@@ -419,6 +421,7 @@ class GalleryViewModel @Inject constructor(
                 val q = AlbumGrouping.buildPagedQuery(
                     rawBucketNames = album.rawBucketNames,
                     screenshotSubFilter = ScreenshotSubFilter.OLD,
+                    mediaOnly = true,
                     limit = 200,
                     offset = 0,
                 )

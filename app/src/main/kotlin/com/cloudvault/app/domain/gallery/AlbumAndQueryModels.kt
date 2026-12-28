@@ -66,7 +66,6 @@ object AlbumGrouping {
         "screenshots" to "Screenshots",
         "whatsapp images" to "WhatsApp Images",
         "whatsapp video" to "WhatsApp Video",
-        "whatsapp documents" to "WhatsApp Docs",
         "whatsapp" to "WhatsApp",
         "telegram" to "Telegram",
         "snapchat" to "Snapchat",
@@ -188,6 +187,7 @@ object AlbumGrouping {
         rawBucketNames: List<String>? = null,
         cloudOnlyOnly: Boolean = false,
         screenshotSubFilter: ScreenshotSubFilter = ScreenshotSubFilter.ALL,
+        mediaOnly: Boolean = false,
         nowSeconds: Long = System.currentTimeMillis() / 1000L,
         limit: Int = 50,
         offset: Int = 0,
@@ -198,6 +198,7 @@ object AlbumGrouping {
             rawBucketNames = rawBucketNames,
             cloudOnlyOnly = cloudOnlyOnly,
             screenshotSubFilter = screenshotSubFilter,
+            mediaOnly = mediaOnly,
             nowSeconds = nowSeconds,
         )
         val sql = buildString {
@@ -224,6 +225,7 @@ object AlbumGrouping {
         rawBucketNames: List<String>? = null,
         cloudOnlyOnly: Boolean = false,
         screenshotSubFilter: ScreenshotSubFilter = ScreenshotSubFilter.ALL,
+        mediaOnly: Boolean = false,
         nowSeconds: Long = System.currentTimeMillis() / 1000L,
     ): SupportSQLiteQuery {
         val (whereClause, args) = buildWhereClause(
@@ -232,6 +234,7 @@ object AlbumGrouping {
             rawBucketNames = rawBucketNames,
             cloudOnlyOnly = cloudOnlyOnly,
             screenshotSubFilter = screenshotSubFilter,
+            mediaOnly = mediaOnly,
             nowSeconds = nowSeconds,
         )
         val sql = if (whereClause.isNotEmpty()) {
@@ -248,31 +251,37 @@ object AlbumGrouping {
         rawBucketNames: List<String>?,
         cloudOnlyOnly: Boolean,
         screenshotSubFilter: ScreenshotSubFilter,
+        mediaOnly: Boolean,
         nowSeconds: Long,
     ): Pair<String, List<Any>> {
         val clauses = mutableListOf<String>()
         val args = mutableListOf<Any>()
 
-        when (filter) {
-            FileCategoryFilter.ALL -> {
-                // Default Files view strictly shows documents/archives (no stray gallery JPG/WEBP clutter)
-                clauses += "category = 'DOCUMENT'"
+        if (mediaOnly) {
+            // Albums strictly contain photos and videos only (never documents, music, or other files).
+            clauses += "category IN ('IMAGE', 'VIDEO')"
+        } else {
+            when (filter) {
+                FileCategoryFilter.ALL -> {
+                    // Default Files view strictly shows documents/archives (no stray gallery JPG/WEBP clutter)
+                    clauses += "category = 'DOCUMENT'"
+                }
+                FileCategoryFilter.PDF -> clauses += "LOWER(fileName) LIKE '%.pdf'"
+                FileCategoryFilter.PPT -> clauses += "(LOWER(fileName) LIKE '%.ppt' OR LOWER(fileName) LIKE '%.pptx' OR LOWER(fileName) LIKE '%.odp')"
+                FileCategoryFilter.DOCX -> clauses += "(LOWER(fileName) LIKE '%.doc' OR LOWER(fileName) LIKE '%.docx' OR LOWER(fileName) LIKE '%.odt')"
+                FileCategoryFilter.XLSX -> clauses += "(LOWER(fileName) LIKE '%.xls' OR LOWER(fileName) LIKE '%.xlsx' OR LOWER(fileName) LIKE '%.csv' OR LOWER(fileName) LIKE '%.ods')"
+                FileCategoryFilter.ZIP -> clauses += "(LOWER(fileName) LIKE '%.zip' OR LOWER(fileName) LIKE '%.rar' OR LOWER(fileName) LIKE '%.7z' OR LOWER(fileName) LIKE '%.tar' OR LOWER(fileName) LIKE '%.gz')"
+                FileCategoryFilter.TXT -> clauses += "(LOWER(fileName) LIKE '%.txt' OR LOWER(fileName) LIKE '%.md' OR LOWER(fileName) LIKE '%.json' OR LOWER(fileName) LIKE '%.xml')"
+                FileCategoryFilter.OTHER -> clauses += """
+                    category = 'DOCUMENT'
+                    AND LOWER(fileName) NOT LIKE '%.pdf'
+                    AND LOWER(fileName) NOT LIKE '%.ppt' AND LOWER(fileName) NOT LIKE '%.pptx' AND LOWER(fileName) NOT LIKE '%.odp'
+                    AND LOWER(fileName) NOT LIKE '%.doc' AND LOWER(fileName) NOT LIKE '%.docx' AND LOWER(fileName) NOT LIKE '%.odt'
+                    AND LOWER(fileName) NOT LIKE '%.xls' AND LOWER(fileName) NOT LIKE '%.xlsx' AND LOWER(fileName) NOT LIKE '%.csv' AND LOWER(fileName) NOT LIKE '%.ods'
+                    AND LOWER(fileName) NOT LIKE '%.zip' AND LOWER(fileName) NOT LIKE '%.rar' AND LOWER(fileName) NOT LIKE '%.7z' AND LOWER(fileName) NOT LIKE '%.tar' AND LOWER(fileName) NOT LIKE '%.gz'
+                    AND LOWER(fileName) NOT LIKE '%.txt' AND LOWER(fileName) NOT LIKE '%.md'
+                """.trimIndent().replace('\n', ' ')
             }
-            FileCategoryFilter.PDF -> clauses += "LOWER(fileName) LIKE '%.pdf'"
-            FileCategoryFilter.PPT -> clauses += "(LOWER(fileName) LIKE '%.ppt' OR LOWER(fileName) LIKE '%.pptx' OR LOWER(fileName) LIKE '%.odp')"
-            FileCategoryFilter.DOCX -> clauses += "(LOWER(fileName) LIKE '%.doc' OR LOWER(fileName) LIKE '%.docx' OR LOWER(fileName) LIKE '%.odt')"
-            FileCategoryFilter.XLSX -> clauses += "(LOWER(fileName) LIKE '%.xls' OR LOWER(fileName) LIKE '%.xlsx' OR LOWER(fileName) LIKE '%.csv' OR LOWER(fileName) LIKE '%.ods')"
-            FileCategoryFilter.ZIP -> clauses += "(LOWER(fileName) LIKE '%.zip' OR LOWER(fileName) LIKE '%.rar' OR LOWER(fileName) LIKE '%.7z' OR LOWER(fileName) LIKE '%.tar' OR LOWER(fileName) LIKE '%.gz')"
-            FileCategoryFilter.TXT -> clauses += "(LOWER(fileName) LIKE '%.txt' OR LOWER(fileName) LIKE '%.md' OR LOWER(fileName) LIKE '%.json' OR LOWER(fileName) LIKE '%.xml')"
-            FileCategoryFilter.OTHER -> clauses += """
-                category = 'DOCUMENT'
-                AND LOWER(fileName) NOT LIKE '%.pdf'
-                AND LOWER(fileName) NOT LIKE '%.ppt' AND LOWER(fileName) NOT LIKE '%.pptx' AND LOWER(fileName) NOT LIKE '%.odp'
-                AND LOWER(fileName) NOT LIKE '%.doc' AND LOWER(fileName) NOT LIKE '%.docx' AND LOWER(fileName) NOT LIKE '%.odt'
-                AND LOWER(fileName) NOT LIKE '%.xls' AND LOWER(fileName) NOT LIKE '%.xlsx' AND LOWER(fileName) NOT LIKE '%.csv' AND LOWER(fileName) NOT LIKE '%.ods'
-                AND LOWER(fileName) NOT LIKE '%.zip' AND LOWER(fileName) NOT LIKE '%.rar' AND LOWER(fileName) NOT LIKE '%.7z' AND LOWER(fileName) NOT LIKE '%.tar' AND LOWER(fileName) NOT LIKE '%.gz'
-                AND LOWER(fileName) NOT LIKE '%.txt' AND LOWER(fileName) NOT LIKE '%.md'
-            """.trimIndent().replace('\n', ' ')
         }
 
         if (cloudOnlyOnly) {
