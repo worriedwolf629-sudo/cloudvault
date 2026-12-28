@@ -446,42 +446,68 @@ fun GalleryScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
-                    Text(
-                        text = "CLOUDVAULT",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = "Gallery",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFF8F6EF),
-                    )
-                }
+                Text(
+                    text = "CloudVault",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFF4F4F5),
+                )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(onClick = {
-                        if (!PermissionHelper.hasMediaPermissions(context)) {
-                            permissionLauncher.launch(PermissionHelper.allRuntimePermissions().toTypedArray())
-                        } else {
-                            hasMediaPerm = true
-                            viewModel.scanNow()
+                    Surface(
+                        onClick = {
+                            if (!PermissionHelper.hasMediaPermissions(context)) {
+                                permissionLauncher.launch(PermissionHelper.allRuntimePermissions().toTypedArray())
+                            } else {
+                                hasMediaPerm = true
+                                viewModel.scanNow()
+                            }
+                        },
+                        color = Color(0xFF181A1F),
+                        shape = RoundedCornerShape(50),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2A2E37)),
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = "Scan media",
+                                tint = Color(0xFFF4F4F5),
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
-                    }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("  Scan")
                     }
-                    Button(onClick = { pickFilesLauncher.launch(arrayOf("*/*")) }) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("  Pick File")
+                    Surface(
+                        onClick = { pickFilesLauncher.launch(arrayOf("*/*")) },
+                        color = Color(0xFFF4F4F5),
+                        shape = RoundedCornerShape(50),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = Color(0xFF0E0F12),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Pick",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF0E0F12),
+                            )
+                        }
                     }
                 }
             }
@@ -545,30 +571,44 @@ fun GalleryScreen(
             }
         }
 
-        PrimaryTabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = Color(0xFF161B14),
+        // Concept B segmented pill tab bar
+        Surface(
+            color = Color(0xFF181A1F),
+            shape = RoundedCornerShape(50),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2A2E37)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
         ) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                text = { Text("Photos", maxLines = 1) },
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                text = { Text("Albums", maxLines = 1) },
-            )
-            Tab(
-                selected = selectedTab == 2,
-                onClick = { selectedTab = 2 },
-                text = { Text("Music", maxLines = 1) },
-            )
-            Tab(
-                selected = selectedTab == 3,
-                onClick = { selectedTab = 3 },
-                text = { Text("Files", maxLines = 1) },
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                listOf("Photos", "Albums", "Music", "Files").forEachIndexed { idx, label ->
+                    val isSelected = selectedTab == idx
+                    Surface(
+                        onClick = { selectedTab = idx },
+                        color = if (isSelected) Color(0xFF2A2E37) else Color.Transparent,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelected) Color(0xFFFFFFFF) else Color(0xFF9296A1),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         fileMessage?.let { msg ->
@@ -816,8 +856,8 @@ private fun PhotoVideoGrid(
                 onClick = { onGroupingChange("DAY") },
                 label = { Text("By Day") },
                 colors = FilterChipDefaults.filterChipColors(
-                    containerColor = Color(0xFF1F261C),
-                    labelColor = Color(0xFFF8F6EF),
+                    containerColor = Color(0xFF21242B),
+                    labelColor = Color(0xFFF4F4F5),
                 ),
             )
             FilterChip(
@@ -825,8 +865,8 @@ private fun PhotoVideoGrid(
                 onClick = { onGroupingChange("MONTH") },
                 label = { Text("By Month") },
                 colors = FilterChipDefaults.filterChipColors(
-                    containerColor = Color(0xFF1F261C),
-                    labelColor = Color(0xFFF8F6EF),
+                    containerColor = Color(0xFF21242B),
+                    labelColor = Color(0xFFF4F4F5),
                 ),
             )
         }
@@ -1050,8 +1090,8 @@ private fun MonthAnchorBar(
                 },
                 label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                 colors = FilterChipDefaults.filterChipColors(
-                    containerColor = Color(0xFF1F261C),
-                    labelColor = Color(0xFFF8F6EF),
+                    containerColor = Color(0xFF21242B),
+                    labelColor = Color(0xFFF4F4F5),
                 ),
             )
         }
@@ -1172,7 +1212,7 @@ private fun FastScrollerOverlay(
                         Icon(
                             imageVector = Icons.Rounded.UnfoldMore,
                             contentDescription = "Fast scroll",
-                            tint = Color(0xFF141812),
+                            tint = Color(0xFF0E0F12),
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -1194,7 +1234,7 @@ private fun FastScrollerOverlay(
                     text = activeLabel,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFF8F6EF),
+                    color = Color(0xFFF4F4F5),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
@@ -1245,7 +1285,7 @@ private fun DocumentsAndFilesTab(
                     label = { Text(filter.label) },
                     colors = FilterChipDefaults.filterChipColors(
                         containerColor = Color(0xB8141812),
-                        labelColor = Color(0xFFF8F6EF),
+                        labelColor = Color(0xFFF4F4F5),
                     ),
                 )
             }
@@ -1446,7 +1486,7 @@ private fun AudioLibraryTab(
                         colors = if (isCurrent) {
                             CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                         } else {
-                            CardDefaults.cardColors(containerColor = Color(0xFF1A2018))
+                            CardDefaults.cardColors(containerColor = Color(0xFF181A1F))
                         },
                     ) {
                         Row(
@@ -1459,7 +1499,7 @@ private fun AudioLibraryTab(
                                 Text(
                                     text = track.fileName,
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else Color(0xFFF6F4EC),
+                                    color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else Color(0xFFF4F4F5),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -1473,7 +1513,7 @@ private fun AudioLibraryTab(
                                 Text(
                                     text = "${Formatter.formatFileSize(context, track.sizeBytes)} • $statusText • ${track.bucketName ?: "Music"}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else Color(0xFFBDC3B5),
+                                    color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else Color(0xFF9296A1),
                                 )
                             }
                             UploadStatusActionButton(

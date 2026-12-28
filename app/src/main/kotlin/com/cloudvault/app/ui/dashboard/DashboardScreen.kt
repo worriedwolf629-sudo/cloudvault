@@ -61,13 +61,21 @@ import com.cloudvault.app.ui.accounts.TelegramGuideCard
 import com.cloudvault.app.ui.accounts.TelegramSetupDialog
 
 private val ChartPalette = listOf(
-    Color(0xFF0097A7),
-    Color(0xFFE09F00),
-    Color(0xFF0284C7),
-    Color(0xFF00B8D4),
-    Color(0xFFF59E0B),
-    Color(0xFF0D9488),
+    Color(0xFF8AB4F8), // Google Drive sky-blue (Velvet Slate)
+    Color(0xFF5EEAD4), // Telegram mint (Velvet Slate)
+    Color(0xFFF59E0B), // Warm amber
+    Color(0xFFA78BFA), // Soft violet
+    Color(0xFF34D399), // Emerald
+    Color(0xFFFB7185), // Coral
 )
+
+private val VelvetCardBg = Color(0xFF181A1F)
+private val VelvetTrackBg = Color(0xFF21242B)
+private val VelvetBorder = Color(0xFF2A2E37)
+private val VelvetDriveBlue = Color(0xFF8AB4F8)
+private val VelvetTelegramMint = Color(0xFF5EEAD4)
+private val VelvetQueuedAmber = Color(0xFFF59E0B)
+private val VelvetSyncedGreen = Color(0xFF22C55E)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -157,15 +165,28 @@ fun DashboardScreen(
             }
         }
         item {
+            val driveUsedBytes = state.backendSummaries
+                .firstOrNull { it.backendType == BackendType.GOOGLE_DRIVE }?.appUploadedBytes ?: 0L
+            val tgUsedBytes = state.backendSummaries
+                .firstOrNull { it.backendType == BackendType.TELEGRAM }?.appUploadedBytes ?: 0L
+            val totalPoolDenom = maxOf(
+                state.totalUploadedBytes,
+                driveUsedBytes + tgUsedBytes,
+                state.drivePoolSummary.effectiveCapBytes + tgUsedBytes,
+                1L,
+            )
+            val driveFraction = (driveUsedBytes.toFloat() / totalPoolDenom.toFloat()).coerceIn(0f, 1f)
+            val tgFraction = (tgUsedBytes.toFloat() / totalPoolDenom.toFloat()).coerceIn(0f, (1f - driveFraction).coerceAtLeast(0f))
+
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                ),
+                shape = RoundedCornerShape(22.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, VelvetBorder),
+                colors = CardDefaults.cardColors(containerColor = VelvetCardBg),
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -173,48 +194,126 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Total Stored via CloudVault",
-                            style = MaterialTheme.typography.labelLarge,
+                            text = "TOTAL STORED",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
                         )
                         if (state.isPaused) {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    .clip(RoundedCornerShape(50))
+                                    .background(VelvetQueuedAmber.copy(alpha = 0.18f))
+                                    .padding(horizontal = 10.dp, vertical = 3.dp),
                             ) {
                                 Text(
-                                    text = "QUEUE PAUSED",
+                                    text = "PAUSED",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    color = VelvetQueuedAmber,
                                 )
                             }
                         }
                     }
                     Text(
                         text = Formatter.formatFileSize(context, state.totalUploadedBytes),
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text("Uploaded: ${state.uploadedCount}", style = MaterialTheme.typography.bodyMedium)
-                        val queuedSizeStr = Formatter.formatFileSize(context, state.pendingBytes)
-                        Text(
-                            text = "Queued: ${state.pendingCount} ($queuedSizeStr)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        val failedLabel = if (state.failedCount > 0) {
-                            "Failed: ${state.failedCount} (${Formatter.formatFileSize(context, state.failedBytes)})"
-                        } else {
-                            "Failed: 0"
+                    // Velvet Slate multi-cloud segmented horizontal storage bar
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(VelvetTrackBg),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            if (driveFraction > 0.005f) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(driveFraction)
+                                        .fillMaxHeight()
+                                        .background(VelvetDriveBlue),
+                                )
+                            }
+                            if (tgFraction > 0.005f) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(tgFraction)
+                                        .fillMaxHeight()
+                                        .background(VelvetTelegramMint),
+                                )
+                            }
+                            val freeFraction = (1f - driveFraction - tgFraction).coerceAtLeast(0f)
+                            if (freeFraction > 0.005f) {
+                                Box(modifier = Modifier.weight(freeFraction).fillMaxHeight())
+                            }
                         }
-                        Text(failedLabel, style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(VelvetDriveBlue))
+                                Text(
+                                    text = "Drive ${Formatter.formatFileSize(context, driveUsedBytes)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(VelvetTelegramMint))
+                                Text(
+                                    text = "Telegram ${Formatter.formatFileSize(context, tgUsedBytes)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    androidx.compose.material3.HorizontalDivider(thickness = 1.dp, color = VelvetBorder)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(VelvetSyncedGreen))
+                                Text("Uploaded", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(
+                                text = "${state.uploadedCount}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1.3f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(VelvetQueuedAmber))
+                                Text("Queued", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(
+                                text = "${state.pendingCount} (${Formatter.formatFileSize(context, state.pendingBytes)})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = VelvetQueuedAmber,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(0.7f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Failed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = if (state.failedCount > 0) "${state.failedCount}" else "0",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (state.failedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                     val totalInternetBytes = state.pendingBytes + state.failedBytes
                     val scheduleLabel = when (state.uploadScheduleMode) {
@@ -230,29 +329,36 @@ fun DashboardScreen(
                     Text(
                         text = networkNote,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (state.isPaused) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontWeight = if (state.isPaused) FontWeight.Medium else FontWeight.Normal,
+                        color = if (state.isPaused) VelvetQueuedAmber else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
                         text = "Reclaimable on phone: ${Formatter.formatFileSize(context, state.reclaimableBytes)} (${state.reclaimableFiles.size} files)",
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { viewModel.togglePauseUploads() }) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = { viewModel.togglePauseUploads() },
+                            border = androidx.compose.foundation.BorderStroke(1.dp, VelvetBorder),
+                        ) {
                             Text(if (state.isPaused) "Resume Queue" else "Pause Queue")
                         }
                         if (totalInternetBytes > 0L) {
-                            OutlinedButton(onClick = { viewModel.uploadNow() }) {
+                            Button(onClick = { viewModel.uploadNow() }) {
                                 Text("Upload Now")
                             }
                         }
                         OutlinedButton(
                             onClick = { viewModel.startFreeUpSpaceVerification() },
                             enabled = state.reclaimableFiles.isNotEmpty(),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, VelvetBorder),
                         ) {
                             Text("Free Up Space")
                         }
-                        OutlinedButton(onClick = { viewModel.refreshQuotas() }) {
+                        OutlinedButton(
+                            onClick = { viewModel.refreshQuotas() },
+                            border = androidx.compose.foundation.BorderStroke(1.dp, VelvetBorder),
+                        ) {
                             Text("Sync Quotas")
                         }
                     }
@@ -266,9 +372,9 @@ fun DashboardScreen(
                 val pct = (pool.utilizationRatio * 100.0).toInt().coerceIn(0, 100)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    ),
+                    shape = RoundedCornerShape(20.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, VelvetBorder),
+                    colors = CardDefaults.cardColors(containerColor = VelvetCardBg),
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -296,6 +402,8 @@ fun DashboardScreen(
                         )
                         LinearProgressIndicator(
                             progress = { pool.utilizationRatio.toFloat().coerceIn(0f, 1f) },
+                            color = VelvetDriveBlue,
+                            trackColor = VelvetTrackBg,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(
@@ -330,7 +438,12 @@ fun DashboardScreen(
             } else {
                 0f
             }
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, VelvetBorder),
+                colors = CardDefaults.cardColors(containerColor = VelvetCardBg),
+            ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -340,7 +453,7 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(summary.backendType.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("${summary.accountCount} account(s) • ${summary.fileCount} files", style = MaterialTheme.typography.bodySmall)
+                        Text("${summary.accountCount} account(s) • ${summary.fileCount} files", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(
                         text = "Uploaded by app: ${Formatter.formatFileSize(context, summary.appUploadedBytes)}",
@@ -355,6 +468,8 @@ fun DashboardScreen(
                     }
                     LinearProgressIndicator(
                         progress = { ratio },
+                        color = if (summary.backendType == BackendType.GOOGLE_DRIVE) VelvetDriveBlue else VelvetTelegramMint,
+                        trackColor = VelvetTrackBg,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -457,7 +572,12 @@ private fun AccountBreakdownChartCard(
     totalBytes: Long,
 ) {
     val context = LocalContext.current
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, VelvetBorder),
+        colors = CardDefaults.cardColors(containerColor = VelvetCardBg),
+    ) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

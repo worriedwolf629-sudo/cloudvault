@@ -86,9 +86,9 @@ import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.domain.screenshots.ScreenshotCategory
 import kotlinx.coroutines.launch
 
-private val ShotCardBg = Color(0xFF1A2018)
-private val ShotInk = Color(0xFFF6F4EC)
-private val ShotMuted = Color(0xFFBDC3B5)
+private val ShotCardBg = Color(0xFF181A1F)
+private val ShotInk = Color(0xFFF4F4F5)
+private val ShotMuted = Color(0xFF9296A1)
 
 private fun categoryIcon(cat: ScreenshotCategory): ImageVector = when (cat) {
     ScreenshotCategory.OTHER -> Icons.Rounded.Image
@@ -163,7 +163,7 @@ internal fun ScreenshotOrganizerView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF161B14))
+                .background(Color(0xFF0E0F12))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),

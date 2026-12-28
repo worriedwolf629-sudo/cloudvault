@@ -83,7 +83,7 @@ internal fun NowPlayingSheetDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            color = Color(0xFF131711),
+            color = Color(0xFF0E0F12),
             modifier = Modifier.fillMaxSize(),
         ) {
             LazyColumn(
@@ -99,9 +99,9 @@ internal fun NowPlayingSheetDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(onClick = onDismiss) {
-                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Minimize", tint = Color(0xFFF8F6EF))
+                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Minimize", tint = Color(0xFFF4F4F5))
                         }
-                        Text("Now Playing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color(0xFFF8F6EF))
+                        Text("Now Playing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color(0xFFF4F4F5))
                         IconButton(onClick = { onStopAndClose(); onDismiss() }) {
                             Icon(Icons.Rounded.Close, contentDescription = "Stop playback", tint = Color(0xCCF5F3EC))
                         }
@@ -115,7 +115,7 @@ internal fun NowPlayingSheetDialog(
                             .padding(horizontal = 24.dp)
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color(0xFF1D241B)),
+                            .background(Color(0xFF181A1F)),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (state.currentArtPath != null) {
@@ -142,14 +142,14 @@ internal fun NowPlayingSheetDialog(
                             text = state.currentTitle ?: MediaRowFormatting.cleanTrackTitle(track.fileName),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFF8F6EF),
+                            color = Color(0xFFF4F4F5),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = state.currentArtist ?: track.bucketName ?: "Audio",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFBDC3B5),
+                            color = Color(0xFF9296A1),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -164,8 +164,8 @@ internal fun NowPlayingSheetDialog(
                             valueRange = 0f..duration.toFloat(),
                         )
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(MediaRowFormatting.formatDurationMs(state.positionMs), style = MaterialTheme.typography.labelSmall, color = Color(0xFFBDC3B5))
-                            Text(MediaRowFormatting.formatDurationMs(state.durationMs), style = MaterialTheme.typography.labelSmall, color = Color(0xFFBDC3B5))
+                            Text(MediaRowFormatting.formatDurationMs(state.positionMs), style = MaterialTheme.typography.labelSmall, color = Color(0xFF9296A1))
+                            Text(MediaRowFormatting.formatDurationMs(state.durationMs), style = MaterialTheme.typography.labelSmall, color = Color(0xFF9296A1))
                         }
                     }
                 }
@@ -180,11 +180,11 @@ internal fun NowPlayingSheetDialog(
                             Icon(
                                 Icons.Rounded.Shuffle,
                                 contentDescription = "Shuffle",
-                                tint = if (state.shuffleEnabled) MaterialTheme.colorScheme.primary else Color(0xFFBDC3B5),
+                                tint = if (state.shuffleEnabled) MaterialTheme.colorScheme.primary else Color(0xFF9296A1),
                             )
                         }
                         IconButton(onClick = onSkipPrevious, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color(0xFFF8F6EF), modifier = Modifier.size(34.dp))
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color(0xFFF4F4F5), modifier = Modifier.size(34.dp))
                         }
                         Box(
                             modifier = Modifier
@@ -202,13 +202,13 @@ internal fun NowPlayingSheetDialog(
                             )
                         }
                         IconButton(onClick = onSkipNext, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color(0xFFF8F6EF), modifier = Modifier.size(34.dp))
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color(0xFFF4F4F5), modifier = Modifier.size(34.dp))
                         }
                         IconButton(onClick = onCycleRepeat) {
                             Icon(
                                 imageVector = if (state.repeatMode == AudioRepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                                 contentDescription = "Repeat",
-                                tint = if (state.repeatMode != AudioRepeatMode.OFF) MaterialTheme.colorScheme.primary else Color(0xFFBDC3B5),
+                                tint = if (state.repeatMode != AudioRepeatMode.OFF) MaterialTheme.colorScheme.primary else Color(0xFF9296A1),
                             )
                         }
                     }
@@ -216,7 +216,7 @@ internal fun NowPlayingSheetDialog(
 
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Speed", style = MaterialTheme.typography.labelLarge, color = Color(0xFFBDC3B5))
+                        Text("Speed", style = MaterialTheme.typography.labelLarge, color = Color(0xFF9296A1))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             SpeedOptions.forEach { spd ->
                                 FilterChip(
@@ -232,13 +232,13 @@ internal fun NowPlayingSheetDialog(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Rounded.Timer, contentDescription = null, tint = Color(0xFFBDC3B5), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Timer, contentDescription = null, tint = Color(0xFF9296A1), modifier = Modifier.size(16.dp))
                             Text(
                                 text = state.sleepRemainingSec?.let {
                                     "Sleep Timer (${MediaRowFormatting.formatDurationMs(it * 1000L)} left)"
                                 } ?: "Sleep Timer",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = Color(0xFFBDC3B5),
+                                color = Color(0xFF9296A1),
                             )
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -256,7 +256,7 @@ internal fun NowPlayingSheetDialog(
                 item {
                     HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
                     Spacer(Modifier.height(4.dp))
-                    Text("Up Next (${state.queue.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color(0xFFF8F6EF))
+                    Text("Up Next (${state.queue.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color(0xFFF4F4F5))
                 }
 
                 itemsIndexed(state.queue.take(50), key = { idx, it -> "${idx}_${it.id}" }) { idx, item ->
@@ -265,7 +265,7 @@ internal fun NowPlayingSheetDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) Color(0xFF1E261B) else Color.Transparent)
+                            .background(if (active) Color(0xFF21242B) else Color.Transparent)
                             .clickable { onPlayQueueAt(idx) }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -274,14 +274,14 @@ internal fun NowPlayingSheetDialog(
                         Icon(
                             imageVector = Icons.Rounded.AudioFile,
                             contentDescription = null,
-                            tint = if (active) MaterialTheme.colorScheme.primary else Color(0xFFBDC3B5),
+                            tint = if (active) MaterialTheme.colorScheme.primary else Color(0xFF9296A1),
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
                             text = MediaRowFormatting.cleanTrackTitle(item.fileName),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                            color = if (active) MaterialTheme.colorScheme.primary else Color(0xFFF8F6EF),
+                            color = if (active) MaterialTheme.colorScheme.primary else Color(0xFFF4F4F5),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -289,7 +289,7 @@ internal fun NowPlayingSheetDialog(
                         Text(
                             text = MediaRowFormatting.formatDurationMs(item.durationMs),
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFBDC3B5),
+                            color = Color(0xFF9296A1),
                         )
                     }
                 }

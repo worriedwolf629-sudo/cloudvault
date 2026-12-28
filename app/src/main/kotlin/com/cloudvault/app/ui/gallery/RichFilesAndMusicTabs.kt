@@ -103,17 +103,17 @@ import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.playback.AudioPlaybackState
 import java.io.File
 
-private val RichCardBg = Color(0xFF1A2018)
-private val RichChipBg = Color(0xFF21281E)
-private val RichSheetBg = Color(0xFF161C14)
-private val RichInk = Color(0xFFF6F4EC)
-private val RichMuted = Color(0xFFBDC3B5)
+private val RichCardBg = Color(0xFF181A1F)
+private val RichChipBg = Color(0xFF21242B)
+private val RichSheetBg = Color(0xFF14161A)
+private val RichInk = Color(0xFFF4F4F5)
+private val RichMuted = Color(0xFF9296A1)
 
 private fun syncDotColor(status: FileStatus): Color = when (status) {
     FileStatus.UPLOADED -> Color(0xFF4ADE80)
     FileStatus.PENDING, FileStatus.UPLOADING -> Color(0xFFE5B95C)
     FileStatus.FAILED -> Color(0xFFF08A7B)
-    FileStatus.LOCAL_ONLY -> Color(0xFF8C9586)
+    FileStatus.LOCAL_ONLY -> Color(0xFF6B7280)
 }
 
 @Composable

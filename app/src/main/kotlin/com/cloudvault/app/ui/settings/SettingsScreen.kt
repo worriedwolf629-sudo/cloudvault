@@ -11,8 +11,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,16 +24,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AltRoute
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Restore
@@ -58,6 +62,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -242,7 +248,8 @@ fun SettingsScreen(
 
         item(key = "guide") {
             SettingsAccordionCard(
-                icon = Icons.Rounded.HelpOutline,
+                icon = Icons.AutoMirrored.Rounded.HelpOutline,
+                iconTint = Color(0xFF38BDF8),
                 title = "How to Connect & Guide",
                 summary = "Step-by-step Telegram & Google Drive setup",
                 expanded = expandedSection == "guide",
@@ -269,7 +276,8 @@ fun SettingsScreen(
 
         item(key = "routing") {
             SettingsAccordionCard(
-                icon = Icons.Rounded.AltRoute,
+                icon = Icons.AutoMirrored.Rounded.AltRoute,
+                iconTint = Color(0xFF2DD4BF),
                 title = "Destination Routing Policy",
                 summary = routingSummary,
                 expanded = expandedSection == "routing",
@@ -323,6 +331,7 @@ fun SettingsScreen(
         item(key = "schedule") {
             SettingsAccordionCard(
                 icon = Icons.Rounded.Schedule,
+                iconTint = Color(0xFFF59E0B),
                 title = "When to Upload Queue",
                 summary = scheduleSummary,
                 expanded = expandedSection == "schedule",
@@ -392,6 +401,7 @@ fun SettingsScreen(
         item(key = "rules") {
             SettingsAccordionCard(
                 icon = Icons.Rounded.Shield,
+                iconTint = Color(0xFF93C5FD),
                 title = "Upload Rules & Security",
                 summary = rulesSummary,
                 expanded = expandedSection == "rules",
@@ -580,6 +590,7 @@ fun SettingsScreen(
         item(key = "recovery") {
             SettingsAccordionCard(
                 icon = Icons.Rounded.Restore,
+                iconTint = Color(0xFFA78BFA),
                 title = "Lost Phone / New Phone Recovery",
                 summary = "Backup snapshot & restore on another phone",
                 expanded = expandedSection == "recovery",
@@ -615,6 +626,7 @@ fun SettingsScreen(
         item(key = "battery") {
             SettingsAccordionCard(
                 icon = Icons.Rounded.BatterySaver,
+                iconTint = Color(0xFFFB7185),
                 title = "Battery, Cache & Queue Controls",
                 summary = "${settings.maxConcurrentUploads} worker${if (settings.maxConcurrentUploads > 1) "s" else ""} • ${settings.audioCacheMaxMb} MB cache",
                 expanded = expandedSection == "battery",
@@ -670,6 +682,7 @@ fun SettingsScreen(
         item(key = "classification") {
             SettingsAccordionCard(
                 icon = Icons.Rounded.AutoAwesome,
+                iconTint = Color(0xFF34D399),
                 title = "Intelligent Classification",
                 summary = classificationMode.label,
                 expanded = expandedSection == "classification",
@@ -703,6 +716,7 @@ fun SettingsScreen(
         item(key = "advanced") {
             SettingsAccordionCard(
                 icon = Icons.Rounded.Key,
+                iconTint = Color(0xFFFBBF24),
                 title = "BYO Credentials & Actions",
                 summary = if (settings.customGoogleClientId.isNotBlank()) "Custom Google key saved" else "Custom Google key, snapshot & scan",
                 expanded = expandedSection == "advanced",
@@ -755,6 +769,7 @@ fun SettingsScreen(
 @Composable
 private fun SettingsAccordionCard(
     icon: ImageVector,
+    iconTint: Color,
     title: String,
     summary: String,
     expanded: Boolean,
@@ -763,22 +778,34 @@ private fun SettingsAccordionCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, Color(0xFF2A2E37)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF181A1F)),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onToggle)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
+                // Option 1 Clean Obsidian OLED tinted icon badge
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(iconTint.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = title,
@@ -805,11 +832,14 @@ private fun SettingsAccordionCard(
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        color = Color(0xFF2A2E37),
+                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         content()

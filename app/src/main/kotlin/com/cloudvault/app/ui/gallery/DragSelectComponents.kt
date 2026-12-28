@@ -264,7 +264,7 @@ internal fun SelectionTopBar(
     val allSelected = totalCount > 0 && selectedCount >= totalCount
     val partial = selectedCount in 1 until totalCount
     Surface(
-        color = Color(0xFF1E261B),
+        color = Color(0xFF181A1F),
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(
@@ -289,13 +289,13 @@ internal fun SelectionTopBar(
                 text = "$selectedCount selected",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFFF8F6EF),
+                color = Color(0xFFF4F4F5),
             )
             IconButton(onClick = onClose) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Exit selection mode",
-                    tint = Color(0xFFF8F6EF),
+                    tint = Color(0xFFF4F4F5),
                 )
             }
         }
@@ -312,7 +312,7 @@ internal fun SelectionBottomBar(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        color = Color(0xFF161D14),
+        color = Color(0xFF14161A),
         tonalElevation = 0.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -323,10 +323,10 @@ internal fun SelectionBottomBar(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BatchActionButton(Icons.Rounded.Share, "Share", Color(0xFFF8F6EF), onShare)
+            BatchActionButton(Icons.Rounded.Share, "Share", Color(0xFFF4F4F5), onShare)
             BatchActionButton(Icons.Rounded.CloudSync, syncLabel, MaterialTheme.colorScheme.primary, onSyncOrMove)
             BatchActionButton(Icons.Rounded.DeleteOutline, "Delete", MaterialTheme.colorScheme.error, onDelete)
-            BatchActionButton(Icons.Rounded.MoreVert, "More", Color(0xFFF8F6EF), onMore)
+            BatchActionButton(Icons.Rounded.MoreVert, "More", Color(0xFFF4F4F5), onMore)
         }
     }
 }
@@ -363,7 +363,7 @@ internal fun DateHeaderCheckbox(
             else -> Icons.Rounded.CheckBoxOutlineBlank
         },
         contentDescription = if (allSelected) "Deselect group" else "Select group",
-        tint = if (allSelected || someSelected) MaterialTheme.colorScheme.primary else Color(0xFFBDC3B5),
+        tint = if (allSelected || someSelected) MaterialTheme.colorScheme.primary else Color(0xFF9296A1),
         modifier = Modifier
             .size(22.dp)
             .clickable(onClick = onClick),

@@ -88,10 +88,10 @@ import com.cloudvault.app.domain.gallery.ScreenshotSubFilter
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.MediaCategory
 
-private val SolidCardDark = Color(0xFF1A2018)
-private val SolidChipDark = Color(0xFF21281E)
-private val SolidTextLight = Color(0xFFF6F4EC)
-private val SolidTextMuted = Color(0xFFBDC3B5)
+private val SolidCardDark = Color(0xFF181A1F)
+private val SolidChipDark = Color(0xFF21242B)
+private val SolidTextLight = Color(0xFFF4F4F5)
+private val SolidTextMuted = Color(0xFF9296A1)
 
 private val SmartCategoryLabels = listOf(
     "Documents / Notes",
@@ -442,7 +442,7 @@ private fun AlbumDetailView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF161B14))
+                .background(Color(0xFF0E0F12))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
