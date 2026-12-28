@@ -1,30 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:pathData="M31,63.928c0,0 6.4,-11 12.1,-13.1c7.2,-2.6 26,-1.4 26,-1.4l38.1,38.1L107,108.928l-32,-1L31,63.928z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="85.84757"
-                android:endY="92.4963"
-                android:startX="42.9492"
-                android:startY="49.59793"
-                android:type="linear">
-                <item
-                    android:color="#44000000"
-                    android:offset="0.0" />
-                <item
-                    android:color="#00000000"
-                    android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
+
+    <!-- Back card: Titanium White (tilted left) -->
+    <group
+        android:pivotX="46"
+        android:pivotY="54"
+        android:rotation="-14">
+        <path
+            android:pathData="M29,38 L57,38 Q62,38 62,43 L62,64 Q62,68 58,68 L28,68 Q24,68 24,64 L24,43 Q24,38 29,38 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="43"
+                    android:startY="38"
+                    android:endX="43"
+                    android:endY="68"
+                    android:type="linear">
+                    <item android:offset="0" android:color="#FFFFFF" />
+                    <item android:offset="1" android:color="#DDE1E8" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- Middle card: Velvet Slate Drive Sky-Blue -->
+    <group
+        android:pivotX="53"
+        android:pivotY="56"
+        android:rotation="-6">
+        <path
+            android:pathData="M35,40 L67,40 Q72,40 72,45 L72,66 Q72,70 68,70 L34,70 Q30,70 30,66 L30,45 Q30,40 35,40 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="51"
+                    android:startY="40"
+                    android:endX="51"
+                    android:endY="70"
+                    android:type="linear">
+                    <item android:offset="0" android:color="#A4C6FC" />
+                    <item android:offset="1" android:color="#74A4F5" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- Front card: Velvet Slate Telegram Seafoam-Mint -->
+    <group
+        android:pivotX="60"
+        android:pivotY="58"
+        android:rotation="3">
+        <path
+            android:pathData="M42,43 L74,43 Q79,43 79,48 L79,68 Q79,72 75,72 L41,72 Q37,72 37,68 L37,48 Q37,43 42,43 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="58"
+                    android:startY="43"
+                    android:endX="58"
+                    android:endY="72"
+                    android:type="linear">
+                    <item android:offset="0" android:color="#7CF2DF" />
+                    <item android:offset="1" android:color="#3ED8BF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- Sleek low-profile vault tray pocket (clips bottom of cards cleanly) -->
     <path
-        android:fillColor="#FFFFFF"
-        android:fillType="nonZero"
-        android:pathData="M65.3,45.828l3.8,-6.6c0.2,-0.4 0.1,-0.9 -0.3,-1.1c-0.4,-0.2 -0.9,-0.1 -1.1,0.3l-3.9,6.7c-6.3,-2.8 -13.4,-2.8 -19.7,0l-3.9,-6.7c-0.2,-0.4 -0.7,-0.5 -1.1,-0.3C38.8,38.328 38.7,38.828 38.9,39.228l3.8,6.6C36.2,49.428 31.7,56.028 31,63.928h46C76.3,56.028 71.8,49.428 65.3,45.828zM43.4,57.328c-0.8,0 -1.5,-0.5 -1.8,-1.2c-0.3,-0.7 -0.1,-1.5 0.4,-2.1c0.5,-0.5 1.4,-0.7 2.1,-0.4c0.7,0.3 1.2,1 1.2,1.8C45.3,56.528 44.5,57.328 43.4,57.328L43.4,57.328zM64.6,57.328c-0.8,0 -1.5,-0.5 -1.8,-1.2s-0.1,-1.5 0.4,-2.1c0.5,-0.5 1.4,-0.7 2.1,-0.4c0.7,0.3 1.2,1 1.2,1.8C66.5,56.528 65.6,57.328 64.6,57.328L64.6,57.328z"
-        android:strokeWidth="1"
-        android:strokeColor="#00000000" />
+        android:fillColor="#111318"
+        android:pathData="M24,61 L42,61 Q44.5,61 46,63.2 Q47.5,66 54,66 Q60.5,66 62,63.2 Q63.5,61 66,61 L84,61 Q86,61 85.4,63 L83,70.5 Q81.4,75 76.5,75 L31.5,75 Q26.6,75 25,70.5 L22.6,63 Q22,61 24,61 Z" />
+
+    <!-- Crisp graphite hairline rim around the vault slot -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#3A404D"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M24,61 L42,61 Q44.5,61 46,63.2 Q47.5,66 54,66 Q60.5,66 62,63.2 Q63.5,61 66,61 L84,61 Q86,61 85.4,63 L83,70.5 Q81.4,75 76.5,75 L31.5,75 Q26.6,75 25,70.5 L22.6,63 Q22,61 24,61 Z" />
 </vector>
