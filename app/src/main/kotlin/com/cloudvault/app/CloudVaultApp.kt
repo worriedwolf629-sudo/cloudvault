@@ -78,6 +78,15 @@ class CloudVaultApp : Application(), Configuration.Provider, SingletonImageLoade
         appScope.launch {
             mediaStoreObserverManager.startObservingAndSchedulePeriodicScan()
             appPreferences.ensureAutoQueueDefaultEnabledOnce()
+            if (appPreferences.consumeLargeFilesApprovalMigrationOnce()) {
+                val largeQueuedIds = fileRecordDao.getPendingOrFailedLargeIds()
+                if (largeQueuedIds.isNotEmpty()) {
+                    fileRecordDao.demotePendingOrFailedLargeToLocalOnly()
+                    largeQueuedIds.chunked(500).forEach { chunk ->
+                        syncQueueDao.deleteByAssetIds(chunk)
+                    }
+                }
+            }
             val unqueuedIds = fileRecordDao.getAllLocalOnlyIds()
             if (unqueuedIds.isNotEmpty()) {
                 fileRecordDao.promoteAllLocalOnlyToPending()

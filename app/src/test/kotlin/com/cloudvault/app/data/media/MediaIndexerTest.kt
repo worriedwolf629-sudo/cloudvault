@@ -384,6 +384,19 @@ private class InMemoryFileRecordDao : FileRecordDao {
     override fun observeLargePendingApproval(thresholdBytes: Long): Flow<List<FileRecordEntity>> =
         rows.map { list -> list.filter { it.status == FileStatus.LOCAL_ONLY && !it.localDeleted && it.sizeBytes > thresholdBytes } }
 
+    override suspend fun getPendingOrFailedLargeIds(thresholdBytes: Long): List<Long> =
+        rows.value.filter { it.status in setOf(FileStatus.PENDING, FileStatus.FAILED) && it.bytesUploaded == 0L && !it.localDeleted && it.sizeBytes > thresholdBytes }.map { it.id }
+
+    override suspend fun demotePendingOrFailedLargeToLocalOnly(thresholdBytes: Long, updatedAt: Long): Int {
+        val count = rows.value.count { it.status in setOf(FileStatus.PENDING, FileStatus.FAILED) && it.bytesUploaded == 0L && !it.localDeleted && it.sizeBytes > thresholdBytes }
+        rows.value = rows.value.map {
+            if (it.status in setOf(FileStatus.PENDING, FileStatus.FAILED) && it.bytesUploaded == 0L && !it.localDeleted && it.sizeBytes > thresholdBytes) {
+                it.copy(status = FileStatus.LOCAL_ONLY, lastError = null, updatedAtMillis = updatedAt)
+            } else it
+        }
+        return count
+    }
+
     override suspend fun updateThumbnailPath(id: Long, thumbnailPath: String, updatedAt: Long) {
         rows.value = rows.value.map { if (it.id == id) it.copy(thumbnailPath = thumbnailPath, updatedAtMillis = updatedAt) else it }
     }

@@ -81,6 +81,7 @@ class AppPreferences @Inject constructor(
         val UPLOAD_WINDOW_END_HOUR = intPreferencesKey("upload_window_end_hour")
         val AUTO_QUEUE_NEW_FILES = booleanPreferencesKey("auto_queue_new_files")
         val AUTO_QUEUE_MIGRATED_V2 = booleanPreferencesKey("auto_queue_migrated_v2")
+        val LARGE_FILES_APPROVAL_MIGRATED_V1 = booleanPreferencesKey("large_files_approval_migrated_v1")
         val VAULT_KDF_SALT_B64 = stringPreferencesKey("vault_kdf_salt_b64")
         val LAST_MEDIA_SCAN_SECONDS = longPreferencesKey("last_media_scan_seconds")
         val AUDIO_CACHE_MAX_MB = intPreferencesKey("audio_cache_max_mb")
@@ -237,6 +238,21 @@ class AppPreferences @Inject constructor(
                 prefs[Keys.AUTO_QUEUE_MIGRATED_V2] = true
             }
         }
+    }
+
+    /**
+     * Returns true exactly once per install so already-queued >1 GB files from older builds
+     * are pulled out into the approval prompt without interfering with future manual approvals.
+     */
+    suspend fun consumeLargeFilesApprovalMigrationOnce(): Boolean {
+        var shouldRun = false
+        dataStore.edit { prefs ->
+            if (prefs[Keys.LARGE_FILES_APPROVAL_MIGRATED_V1] != true) {
+                prefs[Keys.LARGE_FILES_APPROVAL_MIGRATED_V1] = true
+                shouldRun = true
+            }
+        }
+        return shouldRun
     }
 
     suspend fun setVaultKdfSaltB64(saltB64: String) {

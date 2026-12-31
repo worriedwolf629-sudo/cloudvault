@@ -205,6 +205,15 @@ interface FileRecordDao {
     @Query("SELECT * FROM file_records WHERE status = 'LOCAL_ONLY' AND localDeleted = 0 AND sizeBytes > :thresholdBytes ORDER BY sizeBytes DESC, dateAddedSeconds DESC")
     fun observeLargePendingApproval(thresholdBytes: Long = 1073741824L): Flow<List<FileRecordEntity>>
 
+    @Query("SELECT id FROM file_records WHERE status IN ('PENDING', 'FAILED') AND bytesUploaded = 0 AND localDeleted = 0 AND sizeBytes > :thresholdBytes")
+    suspend fun getPendingOrFailedLargeIds(thresholdBytes: Long = 1073741824L): List<Long>
+
+    @Query("UPDATE file_records SET status = 'LOCAL_ONLY', lastError = NULL, updatedAtMillis = :updatedAt WHERE status IN ('PENDING', 'FAILED') AND bytesUploaded = 0 AND localDeleted = 0 AND sizeBytes > :thresholdBytes")
+    suspend fun demotePendingOrFailedLargeToLocalOnly(
+        thresholdBytes: Long = 1073741824L,
+        updatedAt: Long = System.currentTimeMillis(),
+    ): Int
+
     @Query("UPDATE file_records SET thumbnailPath = :thumbnailPath, updatedAtMillis = :updatedAt WHERE id = :id")
     suspend fun updateThumbnailPath(
         id: Long,

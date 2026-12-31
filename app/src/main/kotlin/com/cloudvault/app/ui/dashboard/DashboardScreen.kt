@@ -165,11 +165,17 @@ fun DashboardScreen(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showSetupGuides = true }) {
-                        Text("Setup Guide")
+                    OutlinedButton(
+                        onClick = { showSetupGuides = true },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text("Guide", maxLines = 1, softWrap = false)
                     }
-                    Button(onClick = { showAccountsDialog = true }) {
-                        Text("Accounts")
+                    Button(
+                        onClick = { showAccountsDialog = true },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text("Accounts", maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -615,11 +621,16 @@ private fun AccountBreakdownChartCard(
                 if (totalBytes > 0L) {
                     breakdowns.forEachIndexed { index, item ->
                         if (item.shareFraction > 0.005f) {
+                            val color = when (item.account.backendType) {
+                                BackendType.TELEGRAM -> VelvetTelegramMint
+                                BackendType.GOOGLE_DRIVE -> VelvetDriveBlue
+                                BackendType.FAKE -> ChartPalette[index % ChartPalette.size]
+                            }
                             Box(
                                 modifier = Modifier
                                     .weight(item.shareFraction)
                                     .fillMaxHeight()
-                                    .background(ChartPalette[index % ChartPalette.size]),
+                                    .background(color),
                             )
                         }
                     }
@@ -631,6 +642,11 @@ private fun AccountBreakdownChartCard(
             ) {
                 breakdowns.forEachIndexed { index, item ->
                     val pct = (item.shareFraction * 100f).toInt()
+                    val color = when (item.account.backendType) {
+                        BackendType.TELEGRAM -> VelvetTelegramMint
+                        BackendType.GOOGLE_DRIVE -> VelvetDriveBlue
+                        BackendType.FAKE -> ChartPalette[index % ChartPalette.size]
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -639,7 +655,7 @@ private fun AccountBreakdownChartCard(
                             modifier = Modifier
                                 .size(10.dp)
                                 .clip(CircleShape)
-                                .background(ChartPalette[index % ChartPalette.size]),
+                                .background(color),
                         )
                         Text(
                             text = "${item.account.displayName}: ${Formatter.formatFileSize(context, item.appStoredBytes)} ($pct%)",

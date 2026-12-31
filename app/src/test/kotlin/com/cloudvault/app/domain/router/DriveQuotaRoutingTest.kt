@@ -224,6 +224,8 @@ private class CapTestFileDao(initial: List<FileRecordEntity>) : FileRecordDao {
     override suspend fun getAllLocalOnlyIds(maxAutoQueueBytes: Long): List<Long> = emptyList()
     override suspend fun promoteAllLocalOnlyToPending(maxAutoQueueBytes: Long, updatedAt: Long): Int = 0
     override fun observeLargePendingApproval(thresholdBytes: Long): Flow<List<FileRecordEntity>> = rows.map { emptyList() }
+    override suspend fun getPendingOrFailedLargeIds(thresholdBytes: Long): List<Long> = emptyList()
+    override suspend fun demotePendingOrFailedLargeToLocalOnly(thresholdBytes: Long, updatedAt: Long): Int = 0
     override suspend fun updateThumbnailPath(id: Long, thumbnailPath: String, updatedAt: Long) {}
     override suspend fun clearAllQueuedToLocalOnly(updatedAt: Long) {}
     override suspend fun markLocalDeleted(id: Long, updatedAt: Long) {}
