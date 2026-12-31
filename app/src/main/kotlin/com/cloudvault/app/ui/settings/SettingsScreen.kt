@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -80,6 +81,9 @@ import com.cloudvault.app.ui.accounts.AccountsDialog
 import com.cloudvault.app.ui.accounts.SetupGuidesDialog
 import com.cloudvault.app.ui.accounts.TelegramSetupDialog
 import com.cloudvault.app.util.PermissionHelper
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -588,36 +592,125 @@ fun SettingsScreen(
         }
 
         item(key = "recovery") {
+            val hasVaultPassword = settings.vaultKdfSaltB64.isNotBlank()
+            val hasCloudBackup = settings.lastSnapshotAtMillis > 0L
+            val lastBackupLabel = remember(settings.lastSnapshotAtMillis) {
+                if (settings.lastSnapshotAtMillis > 0L) {
+                    SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
+                        .format(Date(settings.lastSnapshotAtMillis))
+                } else {
+                    "Not backed up yet"
+                }
+            }
             SettingsAccordionCard(
                 icon = Icons.Rounded.Restore,
                 iconTint = Color(0xFFA78BFA),
                 title = "Lost Phone / New Phone Recovery",
-                summary = "Backup snapshot & restore on another phone",
+                summary = if (hasCloudBackup) "Last backup: $lastBackupLabel" else "Easy steps to get your files on a new phone",
                 expanded = expandedSection == "recovery",
                 onToggle = { toggleSection("recovery") },
             ) {
                 Text(
-                    text = "CloudVault has no central login or password server — only you hold your keys. On a new phone, you get back every file that was already backed up (un-uploaded files stay only on the old phone).",
+                    text = "CloudVault has no central login or server — only you hold the key to your encrypted files. On a new phone, you get back every file that was already backed up (un-uploaded files stay only on the old phone).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    text = "1. Set a memorable Vault Password under Upload Rules & Security (or save your Recovery Key).\n2. On a new phone, tap Log In & Restore (Telegram Phone + OTP), then enter your Vault Password.\n3. Or tap Restore Backup File to restore from a saved cloudvault_snapshot_*.enc.json file.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showTelegramDialog = true }) {
-                        Text("Log In & Restore")
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    RecoveryStatusBadge(
+                        label = if (hasVaultPassword) "Vault Password: Set" else "Vault Password: Not set",
+                        isReady = hasVaultPassword,
+                    )
+                    RecoveryStatusBadge(
+                        label = if (hasCloudBackup) "Backup: $lastBackupLabel" else "Cloud Backup: None yet",
+                        isReady = hasCloudBackup,
+                    )
+                }
+
+                Surface(
+                    color = Color(0xFF121419),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color(0xFF2A2E37)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "Before you lose your phone (do once)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        RecoveryStepRow(
+                            step = "1",
+                            text = "Set a memorable Vault Password (6+ chars) — or copy and save your Recovery Key somewhere safe.",
+                        )
+                        RecoveryStepRow(
+                            step = "2",
+                            text = "Tap Backup to Cloud to save an encrypted list of your uploaded files to your private Telegram channel (or save a backup file yourself).",
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedButton(onClick = { viewModel.exportEncryptedSnapshot() }) {
+                                Text("Backup to Cloud")
+                            }
+                            OutlinedButton(onClick = { saveSnapshotLauncher.launch("cloudvault_snapshot.enc.json") }) {
+                                Text("Save Backup File")
+                            }
+                            OutlinedButton(onClick = { expandedSection = "rules" }) {
+                                Text(if (hasVaultPassword) "Password & Key" else "Set Password")
+                            }
+                        }
                     }
-                    OutlinedButton(onClick = { viewModel.exportEncryptedSnapshot() }) {
-                        Text("Backup to Cloud")
-                    }
-                    OutlinedButton(onClick = { saveSnapshotLauncher.launch("cloudvault_snapshot.enc.json") }) {
-                        Text("Save Backup File")
-                    }
-                    OutlinedButton(onClick = { restoreSnapshotLauncher.launch(arrayOf("application/json", "*/*")) }) {
-                        Text("Restore Backup File")
+                }
+
+                Surface(
+                    color = Color(0xFF121419),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color(0xFF2A2E37)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "On a new phone (get your files back)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        RecoveryStepRow(
+                            step = "1",
+                            text = "Install CloudVault and tap Log In & Restore below.",
+                        )
+                        RecoveryStepRow(
+                            step = "2",
+                            text = "Sign in to Telegram (API ID/Hash + Phone + OTP), then enter your Vault Password to restore all backed-up files into Gallery.",
+                        )
+                        RecoveryStepRow(
+                            step = "3",
+                            text = "If you also used Google Drive, reconnect it in Manage Accounts. Using a saved file instead? Import your Recovery Key first, then tap Restore Backup File.",
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Button(onClick = { showTelegramDialog = true }) {
+                                Text("Log In & Restore")
+                            }
+                            OutlinedButton(onClick = { restoreSnapshotLauncher.launch(arrayOf("application/json", "*/*")) }) {
+                                Text("Restore Backup File")
+                            }
+                            OutlinedButton(onClick = { showAccountsDialog = true }) {
+                                Text("Manage Accounts")
+                            }
+                        }
                     }
                 }
             }
@@ -847,6 +940,60 @@ private fun SettingsAccordionCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RecoveryStatusBadge(
+    label: String,
+    isReady: Boolean,
+) {
+    val tint = if (isReady) Color(0xFF5EEAD4) else Color(0xFFFBBF24)
+    Surface(
+        color = tint.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = tint,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun RecoveryStepRow(
+    step: String,
+    text: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0xFFA78BFA).copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = step,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFC4B5FD),
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
