@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +56,26 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/**
+ * Consumes pointer-up in the Initial pass while a long-press drag-select is active so child
+ * tiles' `.clickable` handlers cannot immediately toggle the anchor item back off or open it.
+ */
+private fun Modifier.consumeUpWhileDragging(controller: SelectionController): Modifier =
+    pointerInput(controller) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (controller.isDragging) {
+                    event.changes.forEach { change ->
+                        if (change.changedToUpIgnoreConsumed()) {
+                            change.consume()
+                        }
+                    }
+                }
+            }
+        }
+    }
 
 /**
  * Hit-tests a LazyVerticalGrid for Long keys on long-press drag, triggers haptic feedback,
@@ -81,7 +103,9 @@ internal fun Modifier.dragSelectGrid(
         return info?.key as? Long
     }
 
-    pointerInput(gridState) {
+    Modifier
+        .consumeUpWhileDragging(controller)
+        .pointerInput(gridState) {
         var currentPointer = Offset.Zero
         var autoScrollJob: Job? = null
         var lastHitId: Long? = null
@@ -178,7 +202,9 @@ internal fun Modifier.dragSelectList(
         return info?.key as? Long
     }
 
-    pointerInput(listState) {
+    Modifier
+        .consumeUpWhileDragging(controller)
+        .pointerInput(listState) {
         var currentPointer = Offset.Zero
         var autoScrollJob: Job? = null
         var lastHitId: Long? = null

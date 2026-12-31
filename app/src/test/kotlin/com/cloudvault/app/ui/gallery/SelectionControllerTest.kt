@@ -69,4 +69,40 @@ class SelectionControllerTest {
         assertEquals(51, ctrl.count)
         assertTrue("Expected fast O(1) set update, took ${elapsedMs}ms", elapsedMs < 100L)
     }
+
+    @Test
+    fun longPressRelease_ignoresPhantomSameItemToggle_butAllowsLaterTap() {
+        var fakeNowMs = 1_000L
+        val ordered = listOf(10L, 11L, 12L)
+        val ctrl = SelectionController(clockMs = { fakeNowMs })
+
+        // User long-presses item 10 -> selected & drag active
+        ctrl.startDrag(10L, ordered)
+        assertEquals(setOf(10L), ctrl.selectedIds.value)
+        assertTrue(ctrl.isDragging)
+
+        // Child clickable fires while drag is active -> must keep item 10 selected
+        ctrl.toggle(10L)
+        assertEquals(setOf(10L), ctrl.selectedIds.value)
+        ctrl.endDrag()
+        assertFalse(ctrl.isDragging)
+
+        // Simulate phantom UP toggle arriving right after endDrag (within 180ms)
+        ctrl.startDrag(11L, ordered)
+        ctrl.endDrag()
+        fakeNowMs += 50L
+        ctrl.toggle(11L)
+        assertEquals(setOf(10L, 11L), ctrl.selectedIds.value)
+
+        // A real later tap on item 11 (>180ms) deselects it normally
+        fakeNowMs += 300L
+        ctrl.toggle(11L)
+        assertEquals(setOf(10L), ctrl.selectedIds.value)
+
+        // Tapping another item right after long-press works immediately
+        ctrl.startDrag(12L, ordered)
+        ctrl.endDrag()
+        ctrl.toggle(10L)
+        assertEquals(setOf(12L), ctrl.selectedIds.value)
+    }
 }

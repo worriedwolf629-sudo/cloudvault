@@ -11,13 +11,22 @@ import kotlinx.coroutines.flow.asStateFlow
  * Uses a pre-drag snapshot so sliding back and forth during a single long-press drag
  * smoothly grows and shrinks the selected range without reloading data.
  */
-class SelectionController {
+class SelectionController(
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
+) {
     private val _selectedIds = MutableStateFlow<Set<Long>>(emptySet())
     val selectedIds: StateFlow<Set<Long>> = _selectedIds.asStateFlow()
 
     private var dragAnchorIndex: Int = -1
     private var dragSelectMode: Boolean = true // true = select range, false = deselect range
     private var preDragSelection: Set<Long> = emptySet()
+
+    @Volatile
+    var isDragging: Boolean = false
+        private set
+
+    private var suppressToggleAnchorId: Long? = null
+    private var suppressToggleUntilMs: Long = 0L
 
     val isActive: Boolean
         get() = _selectedIds.value.isNotEmpty()
@@ -26,6 +35,20 @@ class SelectionController {
         get() = _selectedIds.value.size
 
     fun toggle(id: Long) {
+        val suppressedId = suppressToggleAnchorId
+        if (suppressedId != null) {
+            val now = clockMs()
+            if (id == suppressedId && (isDragging || now <= suppressToggleUntilMs)) {
+                // Ignore the phantom release click that can fire on the tile where a long-press started.
+                suppressToggleAnchorId = null
+                suppressToggleUntilMs = 0L
+                return
+            }
+            if (!isDragging && now > suppressToggleUntilMs) {
+                suppressToggleAnchorId = null
+                suppressToggleUntilMs = 0L
+            }
+        }
         val current = _selectedIds.value
         _selectedIds.value = if (id in current) current - id else current + id
     }
@@ -36,6 +59,9 @@ class SelectionController {
         val current = _selectedIds.value
         preDragSelection = current
         dragAnchorIndex = idx
+        isDragging = true
+        suppressToggleAnchorId = anchorId
+        suppressToggleUntilMs = Long.MAX_VALUE
         // Smart toggle direction: if anchor was unselected -> select range; else -> deselect range
         dragSelectMode = anchorId !in current
         _selectedIds.value = if (dragSelectMode) current + anchorId else current - anchorId
@@ -64,6 +90,10 @@ class SelectionController {
     }
 
     fun endDrag() {
+        if (isDragging) {
+            isDragging = false
+            suppressToggleUntilMs = clockMs() + POST_DRAG_CLICK_GUARD_MS
+        }
         dragAnchorIndex = -1
         preDragSelection = emptySet()
     }
@@ -100,7 +130,15 @@ class SelectionController {
     }
 
     fun clear() {
-        endDrag()
+        isDragging = false
+        suppressToggleAnchorId = null
+        suppressToggleUntilMs = 0L
+        dragAnchorIndex = -1
+        preDragSelection = emptySet()
         _selectedIds.value = emptySet()
+    }
+
+    companion object {
+        private const val POST_DRAG_CLICK_GUARD_MS = 180L
     }
 }
