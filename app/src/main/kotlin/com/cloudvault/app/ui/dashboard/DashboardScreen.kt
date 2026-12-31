@@ -85,10 +85,12 @@ fun DashboardScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val freeUpState by viewModel.freeUpState.collectAsStateWithLifecycle()
+    val largePendingFiles by viewModel.largePendingFiles.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var showTelegramDialog by remember { mutableStateOf(false) }
     var showAccountsDialog by remember { mutableStateOf(false) }
     var showSetupGuides by remember { mutableStateOf(false) }
+    var showLargeFilesDialog by remember { mutableStateOf(false) }
     var consentRecords by remember { mutableStateOf<List<FileRecordEntity>>(emptyList()) }
 
     val deleteConsentLauncher = rememberLauncherForActivityResult(
@@ -138,6 +140,14 @@ fun DashboardScreen(
         onDismiss = viewModel::dismissFreeUpSpace,
     )
 
+    if (showLargeFilesDialog && largePendingFiles.isNotEmpty()) {
+        com.cloudvault.app.ui.components.LargeFilesApprovalDialog(
+            largeFiles = largePendingFiles,
+            onConfirmQueue = viewModel::queueApprovedLargeFiles,
+            onDismiss = { showLargeFilesDialog = false },
+        )
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -162,6 +172,14 @@ fun DashboardScreen(
                         Text("Accounts")
                     }
                 }
+            }
+        }
+        if (largePendingFiles.isNotEmpty()) {
+            item(key = "large_files_banner") {
+                com.cloudvault.app.ui.components.LargeFilesApprovalBanner(
+                    largeFiles = largePendingFiles,
+                    onReviewClick = { showLargeFilesDialog = true },
+                )
             }
         }
         item {

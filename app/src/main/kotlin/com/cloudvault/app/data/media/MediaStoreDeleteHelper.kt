@@ -207,8 +207,9 @@ class MediaStoreDeleteHelper @Inject constructor(
     ): Int {
         var count = 0
         for (record in records) {
-            finalizeRecordAfterDelete(record, keepCloudRecord && record.status == com.cloudvault.app.domain.model.FileStatus.UPLOADED)
-            count++
+            if (confirmSingleGalleryDeletion(record, keepCloudRecord && record.status == com.cloudvault.app.domain.model.FileStatus.UPLOADED)) {
+                count++
+            }
         }
         return count
     }
@@ -229,19 +230,26 @@ class MediaStoreDeleteHelper @Inject constructor(
             }
         }.getOrDefault(false)
 
-        if (!stillExists) {
+        // Ensure no duplicate/leftover raw file remains on phone storage once MediaStore consent completes
+        val localFileRemoved = record.localPath?.let { path ->
+            val f = File(path)
+            !f.exists() || f.delete()
+        } ?: true
+
+        if (!stillExists && localFileRemoved) {
             finalizeRecordAfterDelete(record, keepCloudRecord)
             return true
         }
         val deleted = record.localPath?.let { path ->
             val f = File(path)
-            f.exists() && f.delete()
-        } == true || (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && uri != null &&
+            !f.exists() || f.delete()
+        } == true && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || uri == null || !stillExists ||
             runCatching { context.contentResolver.delete(uri, null, null) }.getOrDefault(0) > 0)
         if (deleted) {
             finalizeRecordAfterDelete(record, keepCloudRecord)
+            return true
         }
-        return deleted
+        return false
     }
 
     private suspend fun finalizeRecordAfterDelete(
@@ -269,6 +277,11 @@ class MediaStoreDeleteHelper @Inject constructor(
             }.getOrDefault(false)
 
             if (!stillExists) {
+                // Ensure any leftover raw file path is wiped from phone storage too
+                record.localPath?.let { path ->
+                    val f = File(path)
+                    if (f.exists()) f.delete()
+                }
                 fileRecordDao.markLocalDeleted(record.id)
                 marked++
             } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {

@@ -218,11 +218,61 @@ class MediaIndexerTest {
         )
 
         assertEquals(3, summary.insertedCount)
+        assertEquals(0, summary.largeApprovalCount)
         assertEquals(1, summary.disabledFolderSkippedCount)
         val stored = fileDao.snapshot()
         assertEquals(3, stored.size)
         assertEquals(listOf(FileStatus.PENDING, FileStatus.PENDING, FileStatus.PENDING), stored.map { it.status })
         assertEquals(3, queueDao.snapshot().size)
+    }
+
+    @Test
+    fun filesOverOneGb_areNotAutoQueued_andWaitForApproval() = runTest {
+        val fileDao = InMemoryFileRecordDao()
+        val routeDao = InMemoryFolderRouteDao()
+        val queueDao = InMemorySyncQueueDao()
+        val accountDao = InMemoryBackendAccountDao(emptyList())
+        val indexer = MediaIndexer(fileDao, routeDao, accountDao, FolderRouteResolver())
+
+        val payload = "tiny-standin-stream".toByteArray()
+        val exactOneGb = DiscoveredMediaItem(
+            contentUri = "content://media/external/video/media/201",
+            fileName = "exact_1gb.mp4",
+            mimeType = "video/mp4",
+            category = MediaCategory.VIDEO,
+            bucketName = "Camera",
+            relativePath = "DCIM/Camera/",
+            sizeBytes = MediaIndexer.LARGE_FILE_THRESHOLD_BYTES,
+            dateAddedSeconds = 4000L,
+            dateModifiedSeconds = 4000L,
+        )
+        val overOneGb = DiscoveredMediaItem(
+            contentUri = "content://media/external/video/media/202",
+            fileName = "movie_1_5gb.mp4",
+            mimeType = "video/mp4",
+            category = MediaCategory.VIDEO,
+            bucketName = "Downloads",
+            relativePath = "Download/",
+            sizeBytes = MediaIndexer.LARGE_FILE_THRESHOLD_BYTES + 1L,
+            dateAddedSeconds = 4001L,
+            dateModifiedSeconds = 4001L,
+        )
+
+        val summary = indexer.indexDiscoveredItems(
+            items = listOf(exactOneGb, overOneGb),
+            openStream = { ByteArrayInputStream(payload + it.fileName.toByteArray()) },
+            syncQueueDao = queueDao,
+        )
+
+        assertEquals(2, summary.insertedCount)
+        assertEquals(1, summary.largeApprovalCount)
+        val byName = fileDao.snapshot().associateBy { it.fileName }
+        assertEquals(FileStatus.PENDING, byName["exact_1gb.mp4"]?.status)
+        assertEquals(FileStatus.LOCAL_ONLY, byName["movie_1_5gb.mp4"]?.status)
+        assertEquals(1, queueDao.snapshot().size)
+        // Promotion helper must skip > 1 GB files!
+        assertEquals(0, fileDao.getAllLocalOnlyIds().size)
+        assertEquals(0, fileDao.promoteAllLocalOnlyToPending())
     }
 }
 
@@ -318,15 +368,24 @@ private class InMemoryFileRecordDao : FileRecordDao {
     override suspend fun bulkEnqueueForUpload(ids: List<Long>, accountId: Long?, primaryProvider: String?, updatedAt: Long) {}
     override suspend fun bulkRemoveFromQueue(ids: List<Long>, updatedAt: Long) {}
     override suspend fun removeFromQueue(id: Long, updatedAt: Long) {}
-    override suspend fun getAllLocalOnlyIds(): List<Long> =
-        rows.value.filter { it.status == FileStatus.LOCAL_ONLY }.map { it.id }
+    override suspend fun getAllLocalOnlyIds(maxAutoQueueBytes: Long): List<Long> =
+        rows.value.filter { it.status == FileStatus.LOCAL_ONLY && !it.localDeleted && it.sizeBytes <= maxAutoQueueBytes }.map { it.id }
 
-    override suspend fun promoteAllLocalOnlyToPending(updatedAt: Long): Int {
-        val count = rows.value.count { it.status == FileStatus.LOCAL_ONLY }
+    override suspend fun promoteAllLocalOnlyToPending(maxAutoQueueBytes: Long, updatedAt: Long): Int {
+        val count = rows.value.count { it.status == FileStatus.LOCAL_ONLY && !it.localDeleted && it.sizeBytes <= maxAutoQueueBytes }
         rows.value = rows.value.map {
-            if (it.status == FileStatus.LOCAL_ONLY) it.copy(status = FileStatus.PENDING, lastError = null, updatedAtMillis = updatedAt) else it
+            if (it.status == FileStatus.LOCAL_ONLY && !it.localDeleted && it.sizeBytes <= maxAutoQueueBytes) {
+                it.copy(status = FileStatus.PENDING, lastError = null, updatedAtMillis = updatedAt)
+            } else it
         }
         return count
+    }
+
+    override fun observeLargePendingApproval(thresholdBytes: Long): Flow<List<FileRecordEntity>> =
+        rows.map { list -> list.filter { it.status == FileStatus.LOCAL_ONLY && !it.localDeleted && it.sizeBytes > thresholdBytes } }
+
+    override suspend fun updateThumbnailPath(id: Long, thumbnailPath: String, updatedAt: Long) {
+        rows.value = rows.value.map { if (it.id == id) it.copy(thumbnailPath = thumbnailPath, updatedAtMillis = updatedAt) else it }
     }
 
     override suspend fun clearAllQueuedToLocalOnly(updatedAt: Long) {}

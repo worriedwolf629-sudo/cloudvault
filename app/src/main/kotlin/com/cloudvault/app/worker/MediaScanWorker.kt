@@ -70,7 +70,7 @@ class MediaScanWorker @AssistedInject constructor(
                     )
                 }
             }
-            if (summary.insertedCount > 0 || unqueuedIds.isNotEmpty()) {
+            if ((summary.insertedCount - summary.largeApprovalCount) > 0 || unqueuedIds.isNotEmpty()) {
                 uploadScheduler.enqueueUploads(ignorePause = false)
             }
             Result.success()

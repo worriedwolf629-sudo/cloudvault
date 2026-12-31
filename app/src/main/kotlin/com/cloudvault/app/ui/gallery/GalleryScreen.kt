@@ -149,6 +149,8 @@ fun GalleryScreen(
     val fileMessage by viewModel.fileActionMessage.collectAsStateWithLifecycle()
     val pendingDeleteConsent by viewModel.pendingDeleteConsent.collectAsStateWithLifecycle()
     val pendingBatchDeleteConsent by viewModel.pendingBatchDeleteConsent.collectAsStateWithLifecycle()
+    val largePendingFiles by viewModel.largePendingFiles.collectAsStateWithLifecycle()
+    val showLargeFilesPrompt by viewModel.showLargeFilesPrompt.collectAsStateWithLifecycle()
     val selectedIds by viewModel.selectionController.selectedIds.collectAsStateWithLifecycle()
     val isSelectionMode = selectedIds.isNotEmpty()
     val context = LocalContext.current
@@ -250,12 +252,22 @@ fun GalleryScreen(
     MediaViewerDialog(
         state = viewerState,
         visualItems = state.visualItems,
+        accountsById = state.accountsById,
+        cachedThumbnailFor = viewModel::cachedThumbnailFor,
         onSelectRecord = viewModel::openMediaItem,
         onDismiss = viewModel::closeViewer,
         onChooseDestination = { record -> uploadTargetRecord = record },
         onDeleteRecord = { record -> deleteConfirmRecord = record },
         onCroppedImageSaved = viewModel::saveCroppedImage,
     )
+
+    if (showLargeFilesPrompt && largePendingFiles.isNotEmpty()) {
+        com.cloudvault.app.ui.components.LargeFilesApprovalDialog(
+            largeFiles = largePendingFiles,
+            onConfirmQueue = viewModel::queueApprovedLargeFiles,
+            onDismiss = viewModel::dismissLargeFilesPrompt,
+        )
+    }
 
     deleteConfirmRecord?.let { target ->
         val isBackedUp = target.status == FileStatus.UPLOADED && !target.remoteId.isNullOrBlank()
@@ -288,7 +300,7 @@ fun GalleryScreen(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Delete from Phone Only (Keep in Cloud)")
+                            Text("Delete from Phone Only (Keep in CloudVault)")
                         }
                         OutlinedButton(
                             onClick = {
@@ -638,6 +650,14 @@ fun GalleryScreen(
             }
         }
 
+        if (largePendingFiles.isNotEmpty() && !isSelectionMode) {
+            com.cloudvault.app.ui.components.LargeFilesApprovalBanner(
+                largeFiles = largePendingFiles,
+                onReviewClick = viewModel::openLargeFilesPrompt,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+
         when (selectedTab) {
             0 -> PhotoVideoGrid(
                 groups = state.visualGroups,
@@ -655,6 +675,7 @@ fun GalleryScreen(
                 selectedIds = selectedIds,
                 onActiveVisibleIdsChange = { activeTabVisibleIds = it },
                 sourceBadgeFor = viewModel::sourceBadgeFor,
+                cachedThumbnailFor = viewModel::cachedThumbnailFor,
                 onAlbumSortChange = viewModel::setAlbumSortMode,
                 onFileSortChange = viewModel::setFilesSortMode,
                 onOpenAlbum = viewModel::openAlbum,
@@ -942,7 +963,7 @@ private fun PhotoVideoGrid(
                 items(group.items, key = { it.id }, contentType = { "media_tile" }) { item ->
                     val context = LocalContext.current
                     val isSelected = item.id in selectedIds
-                    val thumbModel: Any = item.thumbnailPath ?: item.contentUri
+                    val thumbModel: Any = viewModel.cachedThumbnailFor(item) ?: item.thumbnailPath ?: item.contentUri
                     val imageRequest = remember(item.id, thumbModel, item.sha256) {
                         ImageRequest.Builder(context)
                             .data(thumbModel)
@@ -1009,8 +1030,8 @@ private fun PhotoVideoGrid(
                                         .padding(horizontal = 4.dp, vertical = 1.dp),
                                 ) {
                                     Text(
-                                        text = viewModel.sourceBadgeFor(item),
-                                        color = Color.White,
+                                        text = if (item.localDeleted) "Cloud Only" else viewModel.sourceBadgeFor(item),
+                                        color = if (item.localDeleted) Color(0xFF5EEAD4) else Color.White,
                                         style = MaterialTheme.typography.labelSmall,
                                     )
                                 }

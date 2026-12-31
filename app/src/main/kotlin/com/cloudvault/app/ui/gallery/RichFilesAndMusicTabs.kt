@@ -501,7 +501,12 @@ private fun DocumentListRow(
     val ext = record.fileName.substringAfterLast('.', "").uppercase().take(4).ifBlank { "FILE" }
     val ts = MediaRowFormatting.epochMillisFor(record.dateAddedSeconds, record.dateModifiedSeconds, record.createdAtMillis)
     val smartTime = MediaRowFormatting.formatSmartTimestamp(ts)
-    val subtitle = "${Formatter.formatFileSize(context, record.sizeBytes)} • $smartTime"
+    val subtitle = buildString {
+        append(Formatter.formatFileSize(context, record.sizeBytes))
+        append(" • ")
+        append(smartTime)
+        if (record.localDeleted) append(" • Cloud only")
+    }
 
     Card(
         modifier = Modifier
@@ -921,7 +926,7 @@ private fun MusicListRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = subtitle,
+                    text = if (track.localDeleted) "$subtitle • Cloud only" else subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = RichMuted,
                     maxLines = 1,

@@ -193,11 +193,24 @@ interface FileRecordDao {
     @Query("UPDATE file_records SET status = 'LOCAL_ONLY', lastError = NULL, updatedAtMillis = :updatedAt WHERE id = :id AND status IN ('PENDING', 'FAILED')")
     suspend fun removeFromQueue(id: Long, updatedAt: Long = System.currentTimeMillis())
 
-    @Query("SELECT id FROM file_records WHERE status = 'LOCAL_ONLY'")
-    suspend fun getAllLocalOnlyIds(): List<Long>
+    @Query("SELECT id FROM file_records WHERE status = 'LOCAL_ONLY' AND localDeleted = 0 AND sizeBytes <= :maxAutoQueueBytes")
+    suspend fun getAllLocalOnlyIds(maxAutoQueueBytes: Long = 1073741824L): List<Long>
 
-    @Query("UPDATE file_records SET status = 'PENDING', lastError = NULL, updatedAtMillis = :updatedAt WHERE status = 'LOCAL_ONLY'")
-    suspend fun promoteAllLocalOnlyToPending(updatedAt: Long = System.currentTimeMillis()): Int
+    @Query("UPDATE file_records SET status = 'PENDING', lastError = NULL, updatedAtMillis = :updatedAt WHERE status = 'LOCAL_ONLY' AND localDeleted = 0 AND sizeBytes <= :maxAutoQueueBytes")
+    suspend fun promoteAllLocalOnlyToPending(
+        maxAutoQueueBytes: Long = 1073741824L,
+        updatedAt: Long = System.currentTimeMillis(),
+    ): Int
+
+    @Query("SELECT * FROM file_records WHERE status = 'LOCAL_ONLY' AND localDeleted = 0 AND sizeBytes > :thresholdBytes ORDER BY sizeBytes DESC, dateAddedSeconds DESC")
+    fun observeLargePendingApproval(thresholdBytes: Long = 1073741824L): Flow<List<FileRecordEntity>>
+
+    @Query("UPDATE file_records SET thumbnailPath = :thumbnailPath, updatedAtMillis = :updatedAt WHERE id = :id")
+    suspend fun updateThumbnailPath(
+        id: Long,
+        thumbnailPath: String,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
 
     @Query("UPDATE file_records SET status = 'LOCAL_ONLY', lastError = NULL, updatedAtMillis = :updatedAt WHERE status IN ('PENDING', 'FAILED')")
     suspend fun clearAllQueuedToLocalOnly(updatedAt: Long = System.currentTimeMillis())

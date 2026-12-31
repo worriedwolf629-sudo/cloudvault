@@ -154,6 +154,13 @@ class GalleryViewModel @Inject constructor(
     private val _pendingBatchDeleteConsent = MutableStateFlow<PendingBatchDelete?>(null)
     val pendingBatchDeleteConsent: StateFlow<PendingBatchDelete?> = _pendingBatchDeleteConsent.asStateFlow()
 
+    private val _showLargeFilesPrompt = MutableStateFlow(false)
+    val showLargeFilesPrompt: StateFlow<Boolean> = _showLargeFilesPrompt.asStateFlow()
+
+    val largePendingFiles: StateFlow<List<FileRecordEntity>> =
+        fileRecordDao.observeLargePendingApproval()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val selectionController = SelectionController()
 
     val audioPlayback: StateFlow<AudioPlaybackState> = audioPlayerController.state
@@ -662,6 +669,20 @@ class GalleryViewModel @Inject constructor(
         _fileActionMessage.value = null
     }
 
+    fun openLargeFilesPrompt() {
+        _showLargeFilesPrompt.value = true
+    }
+
+    fun dismissLargeFilesPrompt() {
+        _showLargeFilesPrompt.value = false
+    }
+
+    fun queueApprovedLargeFiles(ids: Set<Long>, backendType: BackendType?) {
+        if (ids.isEmpty()) return
+        batchQueueSelected(ids, backendType)
+        _showLargeFilesPrompt.value = false
+    }
+
     fun shareSelected(ids: Set<Long>) {
         if (ids.isEmpty()) return
         viewModelScope.launch {
@@ -857,6 +878,15 @@ class GalleryViewModel @Inject constructor(
 
             selectionController.clear()
             if (deletePhone && eligibleForPhone.isNotEmpty()) {
+                if (!deleteCloud) {
+                    withContext(Dispatchers.IO) {
+                        eligibleForPhone.forEach { rec ->
+                            if (rec.status == FileStatus.UPLOADED) {
+                                persistCloudPreview(rec)
+                            }
+                        }
+                    }
+                }
                 when (
                     val outcome = mediaStoreDeleteHelper.requestBatchDeleteFromGallery(
                         records = eligibleForPhone,
@@ -906,7 +936,19 @@ class GalleryViewModel @Inject constructor(
     fun requestDeleteFromPhoneOnly(record: FileRecordEntity) {
         viewModelScope.launch {
             val keepCloudRecord = record.status == FileStatus.UPLOADED && !record.remoteId.isNullOrBlank()
+            if (keepCloudRecord) {
+                withContext(Dispatchers.IO) {
+                    persistCloudPreview(record)
+                }
+            }
             startLocalDelete(record = record, keepCloudRecord = keepCloudRecord)
+        }
+    }
+
+    private suspend fun persistCloudPreview(record: FileRecordEntity) {
+        when (record.category) {
+            MediaCategory.IMAGE, MediaCategory.VIDEO -> thumbnailCacheManager.persistThumbnailForCloudOnly(record)
+            MediaCategory.AUDIO, MediaCategory.DOCUMENT -> richPreviewCacheManager.persistPreviewForCloudOnly(record)
         }
     }
 
@@ -1015,9 +1057,19 @@ class GalleryViewModel @Inject constructor(
             syncQueueDao.deleteByAssetId(record.id)
             runCatching { thumbnailCacheManager.getCachedThumbnailFile(record)?.delete() }
         }
-        val currentOpen = (_viewerState.value as? ViewerState.Open)?.record?.id
-        if (currentOpen == record.id) {
-            _viewerState.value = ViewerState.Closed
+        val currentOpen = _viewerState.value as? ViewerState.Open
+        if (currentOpen != null && currentOpen.record.id == record.id) {
+            if (keepCloudRecord) {
+                val refreshed = withContext(Dispatchers.IO) { fileRecordDao.getById(record.id) }
+                    ?: record.copy(localDeleted = true)
+                _viewerState.value = currentOpen.copy(
+                    record = refreshed,
+                    fromCloudCache = true,
+                    sourceBadge = sourceBadgeFor(refreshed),
+                )
+            } else {
+                _viewerState.value = ViewerState.Closed
+            }
         }
         _fileActionMessage.value = when {
             deletedBoth && record.localDeleted -> "Deleted ${record.fileName} from cloud."
@@ -1098,6 +1150,7 @@ class GalleryViewModel @Inject constructor(
         viewModelScope.launch {
             _fileActionMessage.value = "Adding ${uris.size} file(s)..."
             var added = 0
+            var largeNeedsApproval = 0
             var duplicates = 0
             var failed = 0
             val importDir = File(context.filesDir, "picked_imports").apply { mkdirs() }
@@ -1135,6 +1188,7 @@ class GalleryViewModel @Inject constructor(
                         }
 
                         val nowSec = System.currentTimeMillis() / 1000L
+                        val needsApproval = com.cloudvault.app.data.media.MediaIndexer.isLargeFile(actualSize)
                         val rowId = fileRecordDao.insertIgnore(
                             FileRecordEntity(
                                 contentUri = Uri.fromFile(finalFile).toString(),
@@ -1148,20 +1202,24 @@ class GalleryViewModel @Inject constructor(
                                 sha256 = sha256,
                                 dateAddedSeconds = nowSec,
                                 dateModifiedSeconds = nowSec,
-                                status = FileStatus.PENDING,
+                                status = if (needsApproval) FileStatus.LOCAL_ONLY else FileStatus.PENDING,
                             ),
                         )
                         if (rowId > 0L) {
                             added++
-                            syncQueueDao.insertIgnore(
-                                SyncQueueEntity(
-                                    assetId = rowId,
-                                    targetProvider = "AUTO",
-                                    retryCount = 0,
-                                    nextRetryAt = 0L,
-                                    priority = 0,
-                                ),
-                            )
+                            if (needsApproval) {
+                                largeNeedsApproval++
+                            } else {
+                                syncQueueDao.insertIgnore(
+                                    SyncQueueEntity(
+                                        assetId = rowId,
+                                        targetProvider = "AUTO",
+                                        retryCount = 0,
+                                        nextRetryAt = 0L,
+                                        priority = 0,
+                                    ),
+                                )
+                            }
                         } else {
                             finalFile.delete()
                             duplicates++
@@ -1171,12 +1229,19 @@ class GalleryViewModel @Inject constructor(
                 }
             }
 
-            if (added > 0) {
+            if (added - largeNeedsApproval > 0) {
                 uploadScheduler.enqueueUploads(ignorePause = false)
+            }
+            if (largeNeedsApproval > 0) {
+                _showLargeFilesPrompt.value = true
             }
 
             _fileActionMessage.value = buildString {
-                if (added > 0) append("Added $added file(s) to Gallery & upload queue!")
+                val queuedCount = added - largeNeedsApproval
+                if (queuedCount > 0) append("Added $queuedCount file(s) to Gallery & upload queue!")
+                if (largeNeedsApproval > 0) {
+                    append("${if (isNotEmpty()) " • " else ""}$largeNeedsApproval file(s) > 1 GB awaiting your approval")
+                }
                 if (duplicates > 0) append("${if (isNotEmpty()) " • " else ""}$duplicates duplicate skipped")
                 if (failed > 0) append("${if (isNotEmpty()) " • " else ""}$failed failed to read")
                 if (isEmpty()) append("No new files added.")

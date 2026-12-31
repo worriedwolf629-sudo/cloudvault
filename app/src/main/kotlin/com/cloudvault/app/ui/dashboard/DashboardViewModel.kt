@@ -11,13 +11,17 @@ import com.cloudvault.app.data.local.dao.StatusAggregateRow
 import com.cloudvault.app.data.local.dao.SyncQueueDao
 import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
+import com.cloudvault.app.data.local.entity.SyncQueueEntity
 import com.cloudvault.app.data.media.MediaStoreDeleteHelper
 import com.cloudvault.app.data.media.MediaStoreDeleteOutcome
+import com.cloudvault.app.data.media.RichPreviewCacheManager
+import com.cloudvault.app.data.media.ThumbnailCacheManager
 import com.cloudvault.app.data.preferences.AppPreferences
 import com.cloudvault.app.domain.cleanup.SafeDeletePlan
 import com.cloudvault.app.domain.cleanup.SafeDeleteVerifier
 import com.cloudvault.app.domain.model.BackendType
 import com.cloudvault.app.domain.model.FileStatus
+import com.cloudvault.app.domain.model.MediaCategory
 import com.cloudvault.app.domain.router.DrivePoolQuotaSummary
 import com.cloudvault.app.domain.router.HybridStorageRouter
 import com.cloudvault.app.domain.upload.UploadOrchestrator
@@ -83,11 +87,13 @@ sealed interface FreeUpSpaceState {
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
-    backendAccountDao: BackendAccountDao,
+    private val backendAccountDao: BackendAccountDao,
     private val fileRecordDao: FileRecordDao,
     private val syncQueueDao: SyncQueueDao,
     private val safeDeleteVerifier: SafeDeleteVerifier,
     private val mediaStoreDeleteHelper: MediaStoreDeleteHelper,
+    private val thumbnailCacheManager: ThumbnailCacheManager,
+    private val richPreviewCacheManager: RichPreviewCacheManager,
     private val appPreferences: AppPreferences,
     private val uploadOrchestrator: UploadOrchestrator,
     private val hybridStorageRouter: HybridStorageRouter,
@@ -96,6 +102,10 @@ class DashboardViewModel @Inject constructor(
 
     private val _freeUpState = MutableStateFlow<FreeUpSpaceState>(FreeUpSpaceState.Idle)
     val freeUpState: StateFlow<FreeUpSpaceState> = _freeUpState.asStateFlow()
+
+    val largePendingFiles: StateFlow<List<FileRecordEntity>> =
+        fileRecordDao.observeLargePendingApproval()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val uiState: StateFlow<DashboardUiState> = combine(
         backendAccountDao.observeAll(),
@@ -167,8 +177,50 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    fun queueApprovedLargeFiles(ids: Set<Long>, backendType: BackendType?) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val accounts = backendAccountDao.getAll()
+            val matched = backendType?.let { type ->
+                accounts.firstOrNull { it.backendType == type && it.isEnabled && it.isAuthenticated }
+            }
+            val providerLabel = when (backendType) {
+                BackendType.TELEGRAM -> "TELEGRAM"
+                BackendType.GOOGLE_DRIVE -> "GDRIVE_POOL"
+                BackendType.FAKE -> "FAKE"
+                null -> "AUTO"
+            }
+            val idList = ids.toList()
+            idList.chunked(500).forEach { chunk ->
+                fileRecordDao.bulkEnqueueForUpload(
+                    ids = chunk,
+                    accountId = matched?.id,
+                    primaryProvider = if (providerLabel == "AUTO") null else providerLabel,
+                )
+                syncQueueDao.upsertAll(
+                    chunk.map { id ->
+                        SyncQueueEntity(
+                            assetId = id,
+                            targetProvider = providerLabel,
+                            retryCount = 0,
+                            nextRetryAt = 0L,
+                            priority = 0,
+                        )
+                    },
+                )
+            }
+            uploadScheduler.enqueueUploads(ignorePause = false)
+        }
+    }
+
     fun confirmVerifiedDelete(plan: SafeDeletePlan) {
         viewModelScope.launch {
+            plan.verified.forEach { rec ->
+                when (rec.category) {
+                    MediaCategory.IMAGE, MediaCategory.VIDEO -> thumbnailCacheManager.persistThumbnailForCloudOnly(rec)
+                    MediaCategory.AUDIO, MediaCategory.DOCUMENT -> richPreviewCacheManager.persistPreviewForCloudOnly(rec)
+                }
+            }
             when (val outcome = mediaStoreDeleteHelper.requestDelete(plan.verified)) {
                 is MediaStoreDeleteOutcome.NeedsUserConsent -> {
                     _freeUpState.value = FreeUpSpaceState.ConsentNeeded(

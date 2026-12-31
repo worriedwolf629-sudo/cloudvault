@@ -68,6 +68,16 @@ class QueueViewModel @Inject constructor(
 
     private val statusMsg = MutableStateFlow<String?>(null)
 
+    val largePendingFiles: StateFlow<List<FileRecordEntity>> =
+        fileRecordDao.observeLargePendingApproval()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun queueApprovedLargeFiles(ids: Set<Long>, backendType: BackendType?) {
+        if (ids.isEmpty()) return
+        val selected = largePendingFiles.value.filter { it.id in ids }
+        queueSelectedBulk(selected, backendType)
+    }
+
     val uiState: StateFlow<QueueUiState> = combine(
         fileRecordDao.observeAll(),
         backendAccountDao.observeAll(),

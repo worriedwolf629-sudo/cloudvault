@@ -30,8 +30,14 @@ class ThumbnailCacheManager @Inject constructor(
     private val thumbDir: File by lazy {
         File(context.cacheDir, "thumbnails").apply { mkdirs() }
     }
+    // Persistent thumbnail directory that Android will NOT purge on low cache — keeps Cloud-Only previews visible forever.
+    private val persistentThumbDir: File by lazy {
+        File(context.filesDir, "cloud_thumbs").apply { mkdirs() }
+    }
 
     fun getCachedThumbnailFile(record: FileRecordEntity): File? {
+        val persistent = File(persistentThumbDir, "${record.sha256}.webp")
+        if (persistent.exists() && persistent.length() > 0L) return persistent
         record.thumbnailPath?.let { path ->
             val existing = File(path)
             if (existing.exists() && existing.length() > 0L) return existing
@@ -40,6 +46,31 @@ class ThumbnailCacheManager @Inject constructor(
         if (webp.exists() && webp.length() > 0L) return webp
         val legacyJpg = File(thumbDir, "${record.sha256}.jpg")
         return if (legacyJpg.exists() && legacyJpg.length() > 0L) legacyJpg else null
+    }
+
+    /**
+     * Ensures a durable WebP thumbnail is saved under filesDir/cloud_thumbs/ BEFORE deleting a phone
+     * original, so cloud-only items remain crisp and visible in CloudVault even after cache clears.
+     */
+    suspend fun persistThumbnailForCloudOnly(record: FileRecordEntity): File? = withContext(Dispatchers.IO) {
+        if (record.category != MediaCategory.IMAGE && record.category != MediaCategory.VIDEO) {
+            return@withContext null
+        }
+        val persistent = File(persistentThumbDir, "${record.sha256}.webp")
+        if (persistent.exists() && persistent.length() > 0L) {
+            if (record.thumbnailPath != persistent.absolutePath) {
+                fileRecordDao.updateThumbnailPath(record.id, persistent.absolutePath)
+            }
+            return@withContext persistent
+        }
+        val source = ensureThumbnail(record) ?: return@withContext null
+        runCatching {
+            if (source.canonicalPath != persistent.canonicalPath) {
+                source.copyTo(persistent, overwrite = true)
+            }
+            fileRecordDao.updateThumbnailPath(record.id, persistent.absolutePath)
+            persistent
+        }.getOrNull()
     }
 
     suspend fun ensureThumbnail(record: FileRecordEntity): File? = withContext(Dispatchers.IO) {

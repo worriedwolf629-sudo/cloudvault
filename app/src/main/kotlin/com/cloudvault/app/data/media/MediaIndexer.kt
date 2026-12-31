@@ -18,6 +18,7 @@ data class MediaScanSummary(
     val insertedCount: Int,
     val duplicateSkippedCount: Int,
     val disabledFolderSkippedCount: Int,
+    val largeApprovalCount: Int = 0,
 )
 
 @Singleton
@@ -46,6 +47,7 @@ class MediaIndexer @Inject constructor(
         var inserted = 0
         var duplicates = 0
         var disabledSkipped = 0
+        var largeSkippedAutoQueue = 0
 
         for (item in items) {
             if (item.sizeBytes <= 0L) continue
@@ -90,7 +92,9 @@ class MediaIndexer @Inject constructor(
                     }?.id
                 }
 
-            // Every discovered photo, video, audio, and file is always queued (never left un-queued).
+            // Auto-queue every discovered file <= 1 GB; hold files > 1 GB as LOCAL_ONLY so the user
+            // explicitly chooses whether to add them to the upload queue.
+            val needsLargeApproval = isLargeFile(item.sizeBytes)
             val rowId = fileRecordDao.insertIgnore(
                 FileRecordEntity(
                     contentUri = item.contentUri,
@@ -104,7 +108,7 @@ class MediaIndexer @Inject constructor(
                     sha256 = sha256,
                     dateAddedSeconds = item.dateAddedSeconds,
                     dateModifiedSeconds = item.dateModifiedSeconds,
-                    status = FileStatus.PENDING,
+                    status = if (needsLargeApproval) FileStatus.LOCAL_ONLY else FileStatus.PENDING,
                     targetAccountId = preferredAccountId,
                     width = meta.width,
                     height = meta.height,
@@ -117,15 +121,19 @@ class MediaIndexer @Inject constructor(
             existingUris.add(item.contentUri)
             if (rowId > 0L) {
                 inserted++
-                syncQueueDao?.insertIgnore(
-                    SyncQueueEntity(
-                        assetId = rowId,
-                        targetProvider = matchedRoute?.preferredBackendType?.name ?: "AUTO",
-                        retryCount = 0,
-                        nextRetryAt = 0L,
-                        priority = 0,
-                    ),
-                )
+                if (needsLargeApproval) {
+                    largeSkippedAutoQueue++
+                } else {
+                    syncQueueDao?.insertIgnore(
+                        SyncQueueEntity(
+                            assetId = rowId,
+                            targetProvider = matchedRoute?.preferredBackendType?.name ?: "AUTO",
+                            retryCount = 0,
+                            nextRetryAt = 0L,
+                            priority = 0,
+                        ),
+                    )
+                }
             } else {
                 duplicates++
             }
@@ -136,6 +144,13 @@ class MediaIndexer @Inject constructor(
             insertedCount = inserted,
             duplicateSkippedCount = duplicates,
             disabledFolderSkippedCount = disabledSkipped,
+            largeApprovalCount = largeSkippedAutoQueue,
         )
+    }
+
+    companion object {
+        const val LARGE_FILE_THRESHOLD_BYTES: Long = 1L * 1024L * 1024L * 1024L // 1 GiB
+
+        fun isLargeFile(sizeBytes: Long): Boolean = sizeBytes > LARGE_FILE_THRESHOLD_BYTES
     }
 }

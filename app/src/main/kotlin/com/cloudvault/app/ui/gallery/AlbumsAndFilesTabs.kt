@@ -110,6 +110,7 @@ internal fun AlbumsTab(
     selectedIds: Set<Long>,
     onActiveVisibleIdsChange: (List<Long>) -> Unit,
     sourceBadgeFor: (FileRecordEntity) -> String,
+    cachedThumbnailFor: (FileRecordEntity) -> java.io.File? = { null },
     onAlbumSortChange: (AlbumSortMode) -> Unit,
     onFileSortChange: (FileSortMode) -> Unit,
     onOpenAlbum: (AlbumCardModel) -> Unit,
@@ -146,6 +147,7 @@ internal fun AlbumsTab(
             selectedIds = selectedIds,
             onVisibleIdsChange = onActiveVisibleIdsChange,
             sourceBadgeFor = sourceBadgeFor,
+            cachedThumbnailFor = cachedThumbnailFor,
             onBack = onCloseAlbum,
             onSortChange = onFileSortChange,
             onScreenshotSubFilterChange = onScreenshotSubFilterChange,
@@ -220,6 +222,7 @@ internal fun AlbumsTab(
                 AlbumGridCard(
                     album = album,
                     coversById = state.coversById,
+                    cachedThumbnailFor = cachedThumbnailFor,
                     onClick = { onOpenAlbum(album) },
                 )
             }
@@ -309,6 +312,7 @@ internal fun AlbumsTab(
 private fun AlbumGridCard(
     album: AlbumCardModel,
     coversById: Map<Long, FileRecordEntity>,
+    cachedThumbnailFor: (FileRecordEntity) -> java.io.File? = { null },
     onClick: () -> Unit,
 ) {
     Column(
@@ -328,17 +332,17 @@ private fun AlbumGridCard(
                 val ids = album.coverIds.take(4)
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        CoverThumb(coversById[ids.getOrNull(0)], Modifier.weight(1f).fillMaxSize().padding(1.dp))
-                        CoverThumb(coversById[ids.getOrNull(1)], Modifier.weight(1f).fillMaxSize().padding(1.dp))
+                        CoverThumb(coversById[ids.getOrNull(0)], cachedThumbnailFor, Modifier.weight(1f).fillMaxSize().padding(1.dp))
+                        CoverThumb(coversById[ids.getOrNull(1)], cachedThumbnailFor, Modifier.weight(1f).fillMaxSize().padding(1.dp))
                     }
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        CoverThumb(coversById[ids.getOrNull(2)], Modifier.weight(1f).fillMaxSize().padding(1.dp))
-                        CoverThumb(coversById[ids.getOrNull(3)], Modifier.weight(1f).fillMaxSize().padding(1.dp))
+                        CoverThumb(coversById[ids.getOrNull(2)], cachedThumbnailFor, Modifier.weight(1f).fillMaxSize().padding(1.dp))
+                        CoverThumb(coversById[ids.getOrNull(3)], cachedThumbnailFor, Modifier.weight(1f).fillMaxSize().padding(1.dp))
                     }
                 }
             } else {
                 val cover = album.coverIds.firstOrNull()?.let { coversById[it] }
-                CoverThumb(cover, Modifier.fillMaxSize(), isCloudOnly = album.isCloudOnly)
+                CoverThumb(cover, cachedThumbnailFor, Modifier.fillMaxSize(), isCloudOnly = album.isCloudOnly)
             }
         }
         Text(
@@ -365,12 +369,13 @@ private fun AlbumGridCard(
 @Composable
 private fun CoverThumb(
     record: FileRecordEntity?,
+    cachedThumbnailFor: (FileRecordEntity) -> java.io.File?,
     modifier: Modifier = Modifier,
     isCloudOnly: Boolean = false,
 ) {
     val context = LocalContext.current
     if (record != null && (record.category == MediaCategory.IMAGE || record.category == MediaCategory.VIDEO)) {
-        val model: Any = record.thumbnailPath ?: record.contentUri
+        val model: Any = cachedThumbnailFor(record) ?: record.thumbnailPath ?: record.contentUri
         val req = remember(record.id, model, record.sha256) {
             ImageRequest.Builder(context)
                 .data(model)
@@ -409,6 +414,7 @@ private fun AlbumDetailView(
     selectedIds: Set<Long>,
     onVisibleIdsChange: (List<Long>) -> Unit,
     sourceBadgeFor: (FileRecordEntity) -> String,
+    cachedThumbnailFor: (FileRecordEntity) -> java.io.File? = { null },
     onBack: () -> Unit,
     onSortChange: (FileSortMode) -> Unit,
     onScreenshotSubFilterChange: (ScreenshotSubFilter) -> Unit,
@@ -531,7 +537,7 @@ private fun AlbumDetailView(
                     onQuickPeek = if (isVisual) ({ onOpenRecord(item) }) else null,
                 ) {
                     if (isVisual) {
-                        val thumbModel: Any = item.thumbnailPath ?: item.contentUri
+                        val thumbModel: Any = cachedThumbnailFor(item) ?: item.thumbnailPath ?: item.contentUri
                         val req = remember(item.id, thumbModel, item.sha256) {
                             ImageRequest.Builder(context)
                                 .data(thumbModel)
@@ -561,8 +567,24 @@ private fun AlbumDetailView(
                             if (item.category == MediaCategory.VIDEO) {
                                 Icon(Icons.Rounded.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.align(Alignment.Center).size(28.dp))
                             }
+                            if (item.localDeleted) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(4.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(Color(0xCC142926))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                ) {
+                                    Text(
+                                        text = "Cloud Only",
+                                        color = Color(0xFF5EEAD4),
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
                             if (item.status == FileStatus.UPLOADED) {
-                                Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = Color(0xFF2CE3F5), modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(15.dp))
+                                Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = Color(0xFF5EEAD4), modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(15.dp))
                             }
                         }
                     } else {

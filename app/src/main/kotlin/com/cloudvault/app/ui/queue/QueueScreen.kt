@@ -72,7 +72,17 @@ fun QueueScreen(
     viewModel: QueueViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val largePendingFiles by viewModel.largePendingFiles.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var showLargeFilesDialog by remember { mutableStateOf(false) }
+
+    if (showLargeFilesDialog && largePendingFiles.isNotEmpty()) {
+        com.cloudvault.app.ui.components.LargeFilesApprovalDialog(
+            largeFiles = largePendingFiles,
+            onConfirmQueue = viewModel::queueApprovedLargeFiles,
+            onDismiss = { showLargeFilesDialog = false },
+        )
+    }
 
     var selectedSections by remember { mutableStateOf(setOf(BulkSection.PHOTOS, BulkSection.VIDEOS)) }
     var dateFilter by remember { mutableStateOf(DateRangeFilter.ALL_TIME) }
@@ -113,6 +123,14 @@ fun QueueScreen(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
             )
+        }
+        if (largePendingFiles.isNotEmpty()) {
+            item(key = "large_files_banner") {
+                com.cloudvault.app.ui.components.LargeFilesApprovalBanner(
+                    largeFiles = largePendingFiles,
+                    onReviewClick = { showLargeFilesDialog = true },
+                )
+            }
         }
         item {
             Card(

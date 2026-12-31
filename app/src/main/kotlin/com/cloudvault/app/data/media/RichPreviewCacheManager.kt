@@ -39,6 +39,7 @@ class RichPreviewCacheManager @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val cacheDir = File(context.cacheDir, "rich_previews").apply { mkdirs() }
+    private val persistentDir = File(context.filesDir, "cloud_rich_previews").apply { mkdirs() }
     private val extractionSemaphore = Semaphore(2)
     private val artMemoryCache = LruCache<String, String>(200) // cacheKey -> filePath ("" if none)
     private val id3Cache = LruCache<String, AudioId3Metadata>(400)
@@ -50,6 +51,11 @@ class RichPreviewCacheManager @Inject constructor(
         val k = keyFor(record)
         val cached = artMemoryCache.get(k)
         if (cached != null) return cached.takeIf { it.isNotEmpty() }?.let(::File)?.takeIf { it.exists() }
+        val persistent = File(persistentDir, "${k}.webp")
+        if (persistent.exists() && persistent.length() > 0L) {
+            artMemoryCache.put(k, persistent.absolutePath)
+            return persistent
+        }
         val f = File(cacheDir, "${k}.webp")
         return if (f.exists() && f.length() > 0L) {
             artMemoryCache.put(k, f.absolutePath)
@@ -57,6 +63,24 @@ class RichPreviewCacheManager @Inject constructor(
         } else {
             null
         }
+    }
+
+    suspend fun persistPreviewForCloudOnly(record: FileRecordEntity): File? = withContext(Dispatchers.IO) {
+        val k = keyFor(record)
+        val target = File(persistentDir, "${k}.webp")
+        if (target.exists() && target.length() > 0L) return@withContext target
+        val source = when {
+            record.fileName.endsWith(".pdf", ignoreCase = true) -> getOrRenderPdfPage1(record)
+            record.category == com.cloudvault.app.domain.model.MediaCategory.AUDIO -> getOrExtractAudioArtAndTags(record).first
+            else -> peekCachedPreviewFile(record)
+        } ?: return@withContext null
+        runCatching {
+            if (source.canonicalPath != target.canonicalPath) {
+                source.copyTo(target, overwrite = true)
+            }
+            artMemoryCache.put(k, target.absolutePath)
+            target
+        }.getOrNull()
     }
 
     fun peekId3(record: FileRecordEntity): AudioId3Metadata? = id3Cache.get(keyFor(record))

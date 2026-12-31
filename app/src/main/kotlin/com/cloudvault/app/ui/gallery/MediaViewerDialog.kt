@@ -26,8 +26,10 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,11 +37,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,11 +69,16 @@ import com.canhub.cropper.CropImageContract
 import com.canhub.cropper.CropImageContractOptions
 import com.canhub.cropper.CropImageOptions
 import com.canhub.cropper.CropImageView
+import com.cloudvault.app.data.local.entity.BackendAccountEntity
 import com.cloudvault.app.data.local.entity.FileRecordEntity
 import com.cloudvault.app.domain.model.ByteRange
 import com.cloudvault.app.domain.model.FileStatus
 import com.cloudvault.app.domain.model.MediaCategory
 import com.cloudvault.app.playback.CloudRangeDataSource
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import me.saket.telephoto.zoomable.ZoomSpec
@@ -95,6 +106,8 @@ sealed interface ViewerState {
 fun MediaViewerDialog(
     state: ViewerState,
     visualItems: List<FileRecordEntity>,
+    accountsById: Map<Long, BackendAccountEntity> = emptyMap(),
+    cachedThumbnailFor: (FileRecordEntity) -> File? = { null },
     onSelectRecord: (FileRecordEntity) -> Unit,
     onDismiss: () -> Unit,
     onChooseDestination: (FileRecordEntity) -> Unit = {},
@@ -108,6 +121,74 @@ fun MediaViewerDialog(
         is ViewerState.Open -> state.record
         is ViewerState.Error -> state.record
         ViewerState.Closed -> return
+    }
+    var showInspectDialog by remember(activeRecord.id) { mutableStateOf(false) }
+
+    if (showInspectDialog) {
+        val context = LocalContext.current
+        val account = activeRecord.targetAccountId?.let { accountsById[it] }
+        val addedStr = remember(activeRecord.dateAddedSeconds, activeRecord.createdAtMillis) {
+            val ms = if (activeRecord.dateAddedSeconds > 0L) activeRecord.dateAddedSeconds * 1000L else activeRecord.createdAtMillis
+            Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+                .format(DateTimeFormatter.ofPattern("MMM d, yyyy • HH:mm"))
+        }
+        AlertDialog(
+            onDismissRequest = { showInspectDialog = false },
+            containerColor = Color(0xFF181A1F),
+            title = { Text("Inspect File Details") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(activeRecord.fileName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = "Phone copy: ${if (activeRecord.localDeleted) "Deleted (Cloud Only)" else "On phone"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (activeRecord.localDeleted) Color(0xFF5EEAD4) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Size: ${android.text.format.Formatter.formatFileSize(context, activeRecord.sizeBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text("Folder: ${activeRecord.bucketName ?: activeRecord.relativePath ?: "Unknown"}", style = MaterialTheme.typography.bodySmall)
+                    Text("Type: ${activeRecord.category.name} (${activeRecord.mimeType})", style = MaterialTheme.typography.bodySmall)
+                    Text("Date: $addedStr", style = MaterialTheme.typography.bodySmall)
+                    val w = activeRecord.width
+                    val h = activeRecord.height
+                    if (w != null && h != null && w > 0 && h > 0) {
+                        Text("Resolution: $w × $h", style = MaterialTheme.typography.bodySmall)
+                    }
+                    val durMs = activeRecord.durationMs
+                    if (durMs != null && durMs > 0L) {
+                        val secs = durMs / 1000L
+                        Text("Duration: ${secs / 60}:${(secs % 60).toString().padStart(2, '0')}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(
+                        text = "Cloud backup: ${
+                            if (activeRecord.status == FileStatus.UPLOADED) {
+                                "${account?.displayName ?: activeRecord.primaryProvider ?: "Cloud"} (${account?.backendType?.name ?: "CLOUD"})"
+                            } else {
+                                activeRecord.status.name
+                            }
+                        }",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    activeRecord.remoteId?.takeIf { it.isNotBlank() }?.let { rid ->
+                        Text("Remote ID: $rid", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9296A1))
+                    }
+                    Text(
+                        text = "Encryption: ${if (!activeRecord.encryptionMetadata.isNullOrBlank()) "AES-256-GCM encrypted" else "None"}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = "SHA-256: ${activeRecord.sha256.take(24)}…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF9296A1),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showInspectDialog = false }) { Text("Close") }
+            },
+        )
     }
 
     val pages = remember(visualItems, activeRecord.id) {
@@ -262,6 +343,30 @@ fun MediaViewerDialog(
                         }
                     }
 
+                    if (activeRecord.localDeleted) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF142926))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "Cloud Only",
+                                color = Color(0xFF5EEAD4),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    IconButton(onClick = { showInspectDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = "Inspect details",
+                            tint = Color.White,
+                        )
+                    }
+
                     val canDelete = !activeRecord.localDeleted ||
                         (activeRecord.status == FileStatus.UPLOADED && !activeRecord.remoteId.isNullOrBlank())
                     if (canDelete) {
@@ -326,8 +431,11 @@ fun MediaViewerDialog(
                                         )
                                     } else {
                                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            val fallbackModel: Any = cachedThumbnailFor(pageItem)
+                                                ?: pageItem.thumbnailPath
+                                                ?: Uri.parse(pageItem.contentUri)
                                             AsyncImage(
-                                                model = Uri.parse(pageItem.contentUri),
+                                                model = fallbackModel,
                                                 contentDescription = pageItem.fileName,
                                                 contentScale = ContentScale.Fit,
                                                 modifier = Modifier.fillMaxSize(),
@@ -342,10 +450,12 @@ fun MediaViewerDialog(
                                     }
                                 }
                                 pageItem.category == MediaCategory.IMAGE -> {
-                                    val modelUri = if (isResolvedCurrent) {
+                                    val modelUri: Any = if (isResolvedCurrent) {
                                         (state as ViewerState.Open).uri
                                     } else {
-                                        Uri.parse(pageItem.contentUri)
+                                        cachedThumbnailFor(pageItem)
+                                            ?: pageItem.thumbnailPath
+                                            ?: Uri.parse(pageItem.contentUri)
                                     }
                                     val zoomableState = rememberZoomableState(
                                         zoomSpec = ZoomSpec(maxZoomFactor = 5f),

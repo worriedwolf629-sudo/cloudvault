@@ -221,8 +221,10 @@ private class CapTestFileDao(initial: List<FileRecordEntity>) : FileRecordDao {
     override suspend fun bulkEnqueueForUpload(ids: List<Long>, accountId: Long?, primaryProvider: String?, updatedAt: Long) {}
     override suspend fun bulkRemoveFromQueue(ids: List<Long>, updatedAt: Long) {}
     override suspend fun removeFromQueue(id: Long, updatedAt: Long) {}
-    override suspend fun getAllLocalOnlyIds(): List<Long> = emptyList()
-    override suspend fun promoteAllLocalOnlyToPending(updatedAt: Long): Int = 0
+    override suspend fun getAllLocalOnlyIds(maxAutoQueueBytes: Long): List<Long> = emptyList()
+    override suspend fun promoteAllLocalOnlyToPending(maxAutoQueueBytes: Long, updatedAt: Long): Int = 0
+    override fun observeLargePendingApproval(thresholdBytes: Long): Flow<List<FileRecordEntity>> = rows.map { emptyList() }
+    override suspend fun updateThumbnailPath(id: Long, thumbnailPath: String, updatedAt: Long) {}
     override suspend fun clearAllQueuedToLocalOnly(updatedAt: Long) {}
     override suspend fun markLocalDeleted(id: Long, updatedAt: Long) {}
     override suspend fun deleteById(id: Long) {}
